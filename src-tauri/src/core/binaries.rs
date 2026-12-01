@@ -1069,6 +1069,20 @@ const HTTPD_2_4_69_LINUX_X86_64_SHA256: &str = "8685d20e8f2b26500d87ebcdc8eb22dc
 const HTTPD_2_4_69_LICENSES_LINUX_AARCH64_SHA256: &str = "280669439742fe1276f52ae6b01be5164ec6642b17d9d2f711659e175546547c";
 const HTTPD_2_4_69_LICENSES_LINUX_X86_64_SHA256: &str = "66917b52a7f6abde9090579eed6354f3a7d94eeea7d34560ae1cbaf75e867381";
 
+// ── The fork's OWN Linux httpd (x86_64) ─────────────────────────────────────────────────────
+// Upstream's `httpd-linux-1` has exactly the ten modules the conf loaded until 1 Dec 2026;
+// The x86_64 config now loads sixteen, so this fork builds its own with
+// `scripts/runtimes/linux-build.sh httpd x86_64` (upstream's script + headers, expires,
+// setenvif, filter, deflate, brotli; zlib and brotli static inside their modules) and publishes it
+// on its OWN release, `FORK_RELEASE_BASE`/`HTTPD_LINUX_FORK_TAG`. Built and gated on
+// xspeed-dev in clean 22.04 + 24.04, 1 Dec 2026. x86_64 ONLY: the build host has no arm64
+// emulation. The aarch64 config still loads the ten modules in its upstream bundle.
+const FORK_RELEASE_BASE: &str = "https://github.com/alimuzzaman/rexenv/releases/download";
+const HTTPD_LINUX_FORK_TAG: &str = "httpd-linux-xs1";
+const HTTPD_2_4_69_FORK_LINUX_X86_64_SHA256: &str = "ed8ed8ef511db53ee74ab8f8d4fa5a022595304a33b4c2ecea3cbb487a9fecd6";
+/// The same texts as upstream's, plus zlib's and brotli's.
+const HTTPD_2_4_69_FORK_LICENSES_LINUX_X86_64_SHA256: &str = "115c7d0282fe86b10551eaccc7298b166d2be861802ed4e46faf6d3beb844e39";
+
 // PostgreSQL portable build SHA-256 (theseus-rs/postgresql-binaries — the project
 // PUBLISHES these `.sha256` files; cross-checked against a fresh download). A
 // relocatable bin/lib/share tree (unsigned Mach-O that runs as-is on Apple Silicon).
@@ -1128,6 +1142,17 @@ const APR_1_7_6_BOTTLE_AMD64_SHA256: &str = "fdf0f628598225db7ea43128abaf944011d
 // apr-util bottle (revision `1.6.3_1` inside the tarball — irrelevant post-strip).
 const APR_UTIL_1_6_3_BOTTLE_ARM64_SHA256: &str = "e21a775a4cd6e721ad4f09cd7ed0355b5a1181ca8ad6834911a045c8f076eb01";
 const APR_UTIL_1_6_3_BOTTLE_AMD64_SHA256: &str = "a59301c0e98b321c57fc3c8fac679a1e1bcdd5bce470fef60adc240f9c575674";
+// brotli bottles for mod_brotli (HTTPD_INCLUDE says why). Homebrew stopped building
+// sonoma and ventura brotli bottles, so these are the last it built for each: 1.2.0
+// arm64_sonoma + sonoma (homebrew-core 808e9c1c) for the 2.4.68 bundle, 1.1.0
+// arm64_ventura + ventura (972f4db6) for Legacy13's 2.4.65. All four downloaded and
+// hashed 1 Dec 2026; the arm64 dylibs' install names read (`@@HOMEBREW_PREFIX@@/opt/
+// brotli/lib/…` ids, `@rpath/libbrotlicommon.1.dylib` from the encoder — both relinked
+// by prepare_binary_tree). Not yet RUN on a Mac: docs/TODO.md.
+const BROTLI_1_2_0_BOTTLE_ARM64_SHA256: &str = "46b1cc7ef8ba325e56f7363de1068a84449dac940187dd2290a75e7008b3b4e1";
+const BROTLI_1_2_0_BOTTLE_AMD64_SHA256: &str = "c9d272f3ac33b730d548da14ca323e8b4e0185273a6c85b0f12a4bbcd9f684af";
+const BROTLI_1_1_0_VENTURA_BOTTLE_ARM64_SHA256: &str = "531d7745ef045b6fe35a32f852d377a9bed6ea8a2c26828d8e18ce8388c1346e";
+const BROTLI_1_1_0_VENTURA_BOTTLE_AMD64_SHA256: &str = "59cbd7977b1e037c70d43e339dec2a8631d1360ceb4aa1f4a7780e2c4fef3540";
 
 // Xdebug 3.5.3 bottles from shivammathur/homebrew-extensions (ghcr root
 // `shivammathur/extensions`, NOT homebrew/core) — one per PHP minor, the .so is
@@ -2474,7 +2499,13 @@ pub const LICENSES_ARTIFACT: &str = "php-licenses";
 /// Deliberately narrow prefixes, not a bare domain: `github.com` also serves
 /// nginx (jirutka), Caddy, cloudflared, WP-CLI, Adminer and PHP upstream, and
 /// none of those are ours. Only `github.com/rexenv/` is.
-const SELF_DISTRIBUTED_HOSTS: &[&str] = &["https://github.com/rexenv/", "https://dl.rexenv.dev/"];
+const SELF_DISTRIBUTED_HOSTS: &[&str] = &[
+    "https://github.com/rexenv/",
+    "https://dl.rexenv.dev/",
+    // This fork's own builds (the Linux httpd, `FORK_RELEASE_BASE`): the fork is their
+    // distributor, so their licences ride beside them like rexenv/runtimes'.
+    "https://github.com/alimuzzaman/rexenv/releases/",
+];
 
 /// Whether rexenv is the DISTRIBUTOR of the artifact at `url` — it built the
 /// bytes and hosts them — and therefore owes the licence texts beside them.
@@ -2640,7 +2671,11 @@ fn licenses_spec(url: &str, name: &str, version: &str, arch: Arch) -> Result<Opt
         ),
         ("httpd", "2.4.69") if url.contains("-linux-") => (
             HTTPD_2_4_69_LICENSES_LINUX_AARCH64_SHA256,
-            HTTPD_2_4_69_LICENSES_LINUX_X86_64_SHA256,
+            if url.starts_with(FORK_RELEASE_BASE) {
+                HTTPD_2_4_69_FORK_LICENSES_LINUX_X86_64_SHA256
+            } else {
+                HTTPD_2_4_69_LICENSES_LINUX_X86_64_SHA256
+            },
             format!("licenses-httpd-{version}-linux-{}.tar.gz", php_arch(arch)),
         ),
         // Apache Lounge's Windows httpd, mirrored: one artifact for every `Arch` (x64), so one
@@ -2878,16 +2913,12 @@ const PIN_MARKER: &str = ".pinned-digest";
 
 /// Whether a published cache dir holds the bytes `checksum` names.
 ///
-/// A MISSING marker is only treated as stale for artifacts rexenv hosts itself
-/// (`php_self_hosted_tag`), and that asymmetry is deliberate: those are exactly
-/// the pins whose bytes can legitimately be re-issued at an unchanged version,
-/// so they are the ones worth re-fetching once. Making an absent marker stale
-/// for EVERYTHING would re-download every binary on every existing install to
-/// catch a case upstream has not yet caused.
-fn cache_matches_pin(dir: &Path, version: &str, checksum: &Checksum) -> bool {
+/// Require a marker for self-hosted PHP and the fork's httpd. The old x86_64
+/// httpd shares the same version number but lacks the six new modules.
+fn cache_matches_pin(dir: &Path, version: &str, checksum: &Checksum, url: &str) -> bool {
     match std::fs::read_to_string(dir.join(PIN_MARKER)) {
         Ok(recorded) => recorded.trim() == checksum_hex(checksum),
-        Err(_) => php_self_hosted_tag(version).is_none(),
+        Err(_) => php_self_hosted_tag(version).is_none() && !url.starts_with(FORK_RELEASE_BASE),
     }
 }
 
@@ -2922,18 +2953,32 @@ const PREPARE_REV: &str = "1";
 /// era, and a broken tree is indistinguishable from a good one by any stat.
 /// The one-time cost is re-downloading each cached bundle once; the
 /// alternative is a field machine serving a tree dyld refuses, forever.
-fn bundle_prepared_current(dir: &Path) -> bool {
+fn bundle_prepared_current(dir: &Path, name: &str) -> bool {
     std::fs::read_to_string(dir.join(PREPARE_RECEIPT))
-        .map(|s| s.trim() == PREPARE_REV)
+        .map(|s| s.trim() == prepare_receipt(name))
         .unwrap_or(false)
 }
 
 /// Stamp the receipt into a STAGING tree that `prepare_binary_tree` just
 /// finished (and whose member was verified present) — written before the
 /// atomic publish, so a published tree either carries it or predates it.
-fn write_prepare_receipt(staging: &Path) -> Result<()> {
-    std::fs::write(staging.join(PREPARE_RECEIPT), PREPARE_REV)?;
+fn write_prepare_receipt(staging: &Path, name: &str) -> Result<()> {
+    std::fs::write(staging.join(PREPARE_RECEIPT), prepare_receipt(name))?;
     Ok(())
+}
+
+/// The receipt a published `name` bundle carries: [`PREPARE_REV`], plus the bundle's own
+/// CONTENT revision once its include list has grown. A tree is extracted through its include
+/// list, so a tree published before a file joined the list lacks that file while its member
+/// and its prepare receipt are both fine — and a member-and-receipt check would serve it
+/// forever. The content revision makes exactly that bundle's old trees stale, so each is
+/// fetched once more, and leaves every other bundle's cache alone (bumping `PREPARE_REV`
+/// would re-download all of them).
+fn prepare_receipt(name: &str) -> String {
+    match name {
+        "httpd" => format!("{PREPARE_REV}+{HTTPD_CONTENT_REV}"),
+        _ => PREPARE_REV.to_string(),
+    }
 }
 
 /// Look up the download spec for `name`@`version` on `os`+`arch`, or `None` if
@@ -3018,10 +3063,20 @@ pub fn manifest(name: &str, version: &str, os: &str, arch: Arch) -> Option<Binar
             MARIADB_LINUX_TAG, "mariadb", version, arch,
             MARIADB_11_4_13_LINUX_AARCH64_SHA256, MARIADB_11_4_13_LINUX_X86_64_SHA256, "bin/mariadbd",
         )),
-        ("httpd", "linux", "2.4.69") => Some(linux_tree(
-            HTTPD_LINUX_TAG, "httpd", version, arch,
-            HTTPD_2_4_69_LINUX_AARCH64_SHA256, HTTPD_2_4_69_LINUX_X86_64_SHA256, "bin/httpd",
-        )),
+        // x86_64 is the fork's sixteen-module build; aarch64 is still upstream's ten (the
+        // consts above say why, and what that costs).
+        ("httpd", "linux", "2.4.69") => Some(match arch {
+            Arch::X86_64 => BinarySpec {
+                url: format!("{FORK_RELEASE_BASE}/{HTTPD_LINUX_FORK_TAG}/httpd-{version}-linux-x86_64.tar.gz"),
+                checksum: Checksum::Sha256(HTTPD_2_4_69_FORK_LINUX_X86_64_SHA256.to_string()),
+                archive: Archive::TarGzTree { strip: 0 },
+                member: "bin/httpd",
+            },
+            Arch::Arm64 => linux_tree(
+                HTTPD_LINUX_TAG, "httpd", version, arch,
+                HTTPD_2_4_69_LINUX_AARCH64_SHA256, HTTPD_2_4_69_LINUX_X86_64_SHA256, "bin/httpd",
+            ),
+        }),
         ("mysql", "macos", v) if mysql_sha256(v, arch).is_some() => Some(BinarySpec {
             // Direct CDN URL (the dev.mysql.com/get redirector 403s non-curl clients).
             url: format!(
@@ -3334,9 +3389,13 @@ const MARIADB_INCLUDE: &[&str] = &[
 ];
 
 /// The httpd bottle's include list: the server binary, ONLY the modules our
-/// generated conf loads (mod_ssl/mod_http2/mod_brotli would drag openssl/nghttp2/
-/// brotli into the closure), and the real mime map (bottles stage etc/ under
-/// `.bottle/`).
+/// generated conf loads (`core::apache` MPM_MODULES + MODULES; mod_ssl/mod_http2
+/// would drag openssl/nghttp2 into the closure), and the real mime map (bottles
+/// stage etc/ under `.bottle/`). mod_brotli is the one module that links a Homebrew
+/// library — brotli's encoder — so every httpd bundle carries a brotli part too
+/// ([`brotli_part`]); mod_deflate links the system's `/usr/lib/libz.1.dylib`.
+/// Grow this list → bump [`HTTPD_CONTENT_REV`], or trees cached before it never
+/// get the new file.
 const HTTPD_INCLUDE: &[&str] = &[
     "bin/httpd",
     "lib/httpd/modules/mod_mpm_event.so",
@@ -3349,7 +3408,38 @@ const HTTPD_INCLUDE: &[&str] = &[
     "lib/httpd/modules/mod_proxy.so",
     "lib/httpd/modules/mod_proxy_fcgi.so",
     "lib/httpd/modules/mod_log_config.so",
+    "lib/httpd/modules/mod_headers.so",
+    "lib/httpd/modules/mod_expires.so",
+    "lib/httpd/modules/mod_setenvif.so",
+    "lib/httpd/modules/mod_filter.so",
+    "lib/httpd/modules/mod_deflate.so",
+    "lib/httpd/modules/mod_brotli.so",
     ".bottle/etc/httpd/mime.types",
+];
+
+/// The httpd bundle's content revision ([`prepare_receipt`]). `modules-16`: headers,
+/// expires, setenvif, filter, deflate and brotli joined the ten (1 Dec 2026) — QA sites
+/// answered every request under a plugin's `.htaccess` with a 500 (`Invalid command
+/// 'Header'`).
+const HTTPD_CONTENT_REV: &str = "modules-16";
+
+/// The brotli runtime part mod_brotli needs: the encoder, the common library it calls,
+/// and the `.1` names both are linked by (bottle symlinks to the versioned files, so both
+/// spellings are kept).
+fn brotli_part(arch: Arch, arm_sha: &'static str, amd_sha: &'static str, include: &'static [&'static str]) -> BundlePart {
+    bottle_part("brotli", arch, arm_sha, amd_sha, include)
+}
+const BROTLI_1_2_0_INCLUDE: &[&str] = &[
+    "lib/libbrotlicommon.1.2.0.dylib",
+    "lib/libbrotlicommon.1.dylib",
+    "lib/libbrotlienc.1.2.0.dylib",
+    "lib/libbrotlienc.1.dylib",
+];
+const BROTLI_1_1_0_INCLUDE: &[&str] = &[
+    "lib/libbrotlicommon.1.1.0.dylib",
+    "lib/libbrotlicommon.1.dylib",
+    "lib/libbrotlienc.1.1.0.dylib",
+    "lib/libbrotlienc.1.dylib",
 ];
 
 /// Look up the BUNDLE spec for `name`@`version` on `os`+`arch` — services with
@@ -3387,6 +3477,7 @@ pub fn bundle_manifest(name: &str, version: &str, os: &str, arch: Arch) -> Optio
                 bottle_part("apr", arch, APR_1_7_6_VENTURA_BOTTLE_ARM64_SHA256, APR_1_7_6_VENTURA_BOTTLE_AMD64_SHA256, &["lib/libapr-1.0.dylib"]),
                 bottle_part("apr-util", arch, APR_UTIL_1_6_3_VENTURA_BOTTLE_ARM64_SHA256, APR_UTIL_1_6_3_VENTURA_BOTTLE_AMD64_SHA256, &["lib/libaprutil-1.0.dylib"]),
                 pcre2_part(arch, PCRE2_10_46_BOTTLE_ARM64_SHA256, PCRE2_10_46_BOTTLE_AMD64_SHA256),
+                brotli_part(arch, BROTLI_1_1_0_VENTURA_BOTTLE_ARM64_SHA256, BROTLI_1_1_0_VENTURA_BOTTLE_AMD64_SHA256, BROTLI_1_1_0_INCLUDE),
             ],
         }),
         ("mariadb", "macos", "11.4.8") => Some(BundleSpec {
@@ -3408,30 +3499,7 @@ pub fn bundle_manifest(name: &str, version: &str, os: &str, arch: Arch) -> Optio
         ("httpd", "macos", "2.4.68") => Some(BundleSpec {
             member: "bin/httpd",
             parts: vec![
-                bottle_part(
-                    "httpd",
-                    arch,
-                    HTTPD_2_4_68_BOTTLE_ARM64_SHA256,
-                    HTTPD_2_4_68_BOTTLE_AMD64_SHA256,
-                    // The server binary, ONLY the modules our generated conf
-                    // loads (mod_ssl/mod_http2/mod_brotli would drag openssl/
-                    // nghttp2/brotli into the closure), and the real mime map
-                    // (bottles stage etc/ under `.bottle/`).
-                    &[
-                        "bin/httpd",
-                        "lib/httpd/modules/mod_mpm_event.so",
-                        "lib/httpd/modules/mod_unixd.so",
-                        "lib/httpd/modules/mod_authz_core.so",
-                        "lib/httpd/modules/mod_dir.so",
-                        "lib/httpd/modules/mod_mime.so",
-                        "lib/httpd/modules/mod_env.so",
-                        "lib/httpd/modules/mod_rewrite.so",
-                        "lib/httpd/modules/mod_proxy.so",
-                        "lib/httpd/modules/mod_proxy_fcgi.so",
-                        "lib/httpd/modules/mod_log_config.so",
-                        ".bottle/etc/httpd/mime.types",
-                    ],
-                ),
+                bottle_part("httpd", arch, HTTPD_2_4_68_BOTTLE_ARM64_SHA256, HTTPD_2_4_68_BOTTLE_AMD64_SHA256, HTTPD_INCLUDE),
                 bottle_part(
                     "apr",
                     arch,
@@ -3453,6 +3521,7 @@ pub fn bundle_manifest(name: &str, version: &str, os: &str, arch: Arch) -> Optio
                     PCRE2_10_47_BOTTLE_AMD64_SHA256,
                     &["lib/libpcre2-8.0.dylib"],
                 ),
+                brotli_part(arch, BROTLI_1_2_0_BOTTLE_ARM64_SHA256, BROTLI_1_2_0_BOTTLE_AMD64_SHA256, BROTLI_1_2_0_INCLUDE),
             ],
         }),
         ("mariadb", "macos", "11.4.12") => Some(BundleSpec {
@@ -3558,7 +3627,7 @@ pub async fn resolve_bundle(platform: &dyn Platform, name: &str, version: &str) 
 
     let bin_dir = platform.paths().bin_dir()?;
     let dir = bin_dir.join(format!("{name}-{version}"));
-    if dir.join(spec.member).exists() && bundle_prepared_current(&dir) {
+    if dir.join(spec.member).exists() && bundle_prepared_current(&dir, name) {
         return Ok(dir);
     }
     // Present but without a current prepare receipt: the tree may be the
@@ -3602,7 +3671,7 @@ pub async fn resolve_bundle(platform: &dyn Platform, name: &str, version: &str) 
         platform.binaries().prepare_binary_tree(&staging)?;
         ensure_member_extracted(&staging, name, version, spec.member)?;
         refuse_self_distributed_bundle(&spec, name, version)?;
-        write_prepare_receipt(&staging)?;
+        write_prepare_receipt(&staging, name)?;
         publish(&staging, &dir, spec.member)
     })
     .await;
@@ -3828,7 +3897,7 @@ pub fn cached_path(platform: &dyn Platform, name: &str, version: &str) -> Option
             // record (#331). The receipt is the equivalent gate.
             let bundle = bundle_manifest(name, version, os, arch)?;
             let member = dir.join(bundle.member);
-            (member.exists() && bundle_prepared_current(&dir)).then_some(dir)
+            (member.exists() && bundle_prepared_current(&dir, name)).then_some(dir)
         }
         shape => {
             let spec = manifest(name, version, os, arch)?;
@@ -3837,7 +3906,7 @@ pub fn cached_path(platform: &dyn Platform, name: &str, version: &str) -> Option
                 _ => dir.join(spec.member),
             };
             if !member.exists()
-                || !cache_matches_pin(&dir, version, &spec.checksum)
+                || !cache_matches_pin(&dir, version, &spec.checksum, &spec.url)
                 || !licenses_satisfied(&dir, &spec.url)
                 || !addons_satisfied(&dir, name, version, os)
             {
@@ -6528,11 +6597,11 @@ mod tests {
 
         // Recorded and matching → cached.
         write_pin_marker(&dir, &pin);
-        assert!(cache_matches_pin(&dir, "7.4.33", &pin));
+        assert!(cache_matches_pin(&dir, "7.4.33", &pin, ""));
 
         // Recorded but DIFFERENT → stale, which is the re-issued-artifact case.
         write_pin_marker(&dir, &Checksum::Sha256("b".repeat(64)));
-        assert!(!cache_matches_pin(&dir, "7.4.33", &pin));
+        assert!(!cache_matches_pin(&dir, "7.4.33", &pin, ""));
 
         // ABSENT is asymmetric on purpose. A self-hosted version is one whose
         // bytes can be re-issued at an unchanged version, so an unmarked cache
@@ -6541,14 +6610,23 @@ mod tests {
         // upstream has not caused.
         std::fs::remove_file(dir.join(PIN_MARKER)).unwrap();
         assert!(php_self_hosted_tag("7.4.33").is_some());
-        assert!(!cache_matches_pin(&dir, "7.4.33", &pin), "self-hosted, unmarked → refetch");
+        assert!(!cache_matches_pin(&dir, "7.4.33", &pin, ""), "self-hosted, unmarked → refetch");
         // The upstream half is ASKED for, not spelled: `PHP_VERSION` was the
         // literal here until the default minor became one of ours (10 Sep 2026),
         // at which point this test asserted the two halves of an asymmetry using
         // the same side twice.
         let upstream = upstream_php_version();
         assert!(php_self_hosted_tag(upstream).is_none());
-        assert!(cache_matches_pin(&dir, upstream, &pin), "upstream, unmarked → grandfathered");
+        assert!(cache_matches_pin(&dir, upstream, &pin, ""), "upstream, unmarked → grandfathered");
+
+        let fork = manifest("httpd", HTTPD_LINUX_VERSION, "linux", Arch::X86_64).unwrap();
+        let previous = manifest("httpd", HTTPD_LINUX_VERSION, "linux", Arch::Arm64).unwrap();
+        assert!(cache_matches_pin(&dir, HTTPD_LINUX_VERSION, &previous.checksum, &previous.url));
+        assert!(!cache_matches_pin(&dir, HTTPD_LINUX_VERSION, &fork.checksum, &fork.url));
+        write_pin_marker(&dir, &Checksum::Sha256(HTTPD_2_4_69_LINUX_X86_64_SHA256.to_string()));
+        assert!(!cache_matches_pin(&dir, HTTPD_LINUX_VERSION, &fork.checksum, &fork.url));
+        write_pin_marker(&dir, &fork.checksum);
+        assert!(cache_matches_pin(&dir, HTTPD_LINUX_VERSION, &fork.checksum, &fork.url));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -6569,16 +6647,26 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         // Absent → stale (the whole point: pre-receipt trees refetch once).
-        assert!(!bundle_prepared_current(&dir), "an unreceipted tree must be stale");
+        assert!(!bundle_prepared_current(&dir, "redis"), "an unreceipted tree must be stale");
 
         // Current rev → cached.
-        write_prepare_receipt(&dir).unwrap();
-        assert!(bundle_prepared_current(&dir));
+        write_prepare_receipt(&dir, "redis").unwrap();
+        assert!(bundle_prepared_current(&dir, "redis"));
 
         // A PAST rev → stale: bumping PREPARE_REV is how a prepare-logic fix
         // reaches machines already holding the broken output.
         std::fs::write(dir.join(PREPARE_RECEIPT), "0").unwrap();
-        assert!(!bundle_prepared_current(&dir), "an old-rev tree must be stale");
+        assert!(!bundle_prepared_current(&dir, "redis"), "an old-rev tree must be stale");
+
+        // An httpd tree published before the six .htaccess modules joined HTTPD_INCLUDE
+        // carries the bare "1": stale, so it is fetched once more WITH them — without this
+        // every macOS Apache site on an existing cache fails at `LoadModule headers_module`.
+        // Other bundles' "1" stays current: their caches are not re-downloaded for it.
+        std::fs::write(dir.join(PREPARE_RECEIPT), PREPARE_REV).unwrap();
+        assert!(!bundle_prepared_current(&dir, "httpd"), "a pre-modules httpd tree must be stale");
+        assert!(bundle_prepared_current(&dir, "mariadb"));
+        write_prepare_receipt(&dir, "httpd").unwrap();
+        assert!(bundle_prepared_current(&dir, "httpd"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -8109,7 +8197,7 @@ mod tests {
             ("redis", REDIS_LINUX_VERSION, "redis-linux-1/redis-8.8.4-linux-x86_64.tar.gz", "redis-linux-1/redis-8.8.4-linux-aarch64.tar.gz", Archive::TarGzTree { strip: 0 }, "bin/redis-server"),
             ("mariadb", "12.3.3", "mariadb-linux-1/mariadb-12.3.3-linux-x86_64.tar.gz", "mariadb-linux-1/mariadb-12.3.3-linux-aarch64.tar.gz", Archive::TarGzTree { strip: 0 }, "bin/mariadbd"),
             ("mariadb", "11.4.13", "mariadb-linux-1/mariadb-11.4.13-linux-x86_64.tar.gz", "mariadb-linux-1/mariadb-11.4.13-linux-aarch64.tar.gz", Archive::TarGzTree { strip: 0 }, "bin/mariadbd"),
-            ("httpd", HTTPD_LINUX_VERSION, "httpd-linux-1/httpd-2.4.69-linux-x86_64.tar.gz", "httpd-linux-1/httpd-2.4.69-linux-aarch64.tar.gz", Archive::TarGzTree { strip: 0 }, "bin/httpd"),
+            ("httpd", HTTPD_LINUX_VERSION, "alimuzzaman/rexenv/releases/download/httpd-linux-xs1/httpd-2.4.69-linux-x86_64.tar.gz", "rexenv/runtimes/releases/download/httpd-linux-1/httpd-2.4.69-linux-aarch64.tar.gz", Archive::TarGzTree { strip: 0 }, "bin/httpd"),
         ];
         for (name, version, amd_tail, arm_tail, archive, member) in cases {
             let amd = manifest(name, version, "linux", Arch::X86_64).unwrap_or_else(|| panic!("{name} {version}: no Linux x86_64 arm"));

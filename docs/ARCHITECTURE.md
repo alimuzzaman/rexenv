@@ -243,8 +243,13 @@ of three inputs that saved nothing.
     `AllowOverride All` — `.htaccess` works (the point of Apache); subdirectory
     multisite mirrors WP's canonical network rules in server context
     (`%{DOCUMENT_ROOT}%{REQUEST_URI}` existence checks — `REQUEST_FILENAME` isn't
-    mapped yet in the vhost rewrite phase). Only the 10 conf-loaded modules are
-    bundled; the bottle's compiled-in default paths are `@@HOMEBREW_PREFIX@@`
+    mapped yet in the vhost rewrite phase). An unknown `.htaccess` directive makes
+    Apache return 500. macOS, Windows and Linux x86_64 load headers, expires, setenvif,
+    filter, deflate and brotli for plugin rules. In httpd 2.4, mod_filter provides
+    `AddOutputFilterByType`. Linux x86_64 uses the fork's build under `scripts/runtimes/`.
+    Linux aarch64 still loads the original ten modules from the upstream bundle.
+    The macOS bundle adds a Brotli bottle, and the Apache Lounge zip already carries
+    the Windows dependencies. The bottle's compiled-in paths are `@@HOMEBREW_PREFIX@@`
     placeholders and are never trusted — every path (pidfile, runtime dir, logs,
     mime map) is explicit + quoted.
   - **OpenLiteSpeed** (`core/openlitespeed.rs`, macOS + Linux; rexenv's OWN build from
@@ -1115,8 +1120,9 @@ Live-proven end to end by `site_stop_start_check`.
   refusing it) · **bottle BUNDLE** — Redis
   (+ openssl@3), MariaDB (server/clients/bootstrap-SQL/errmsg/charsets + openssl@3 +
   pcre2; plugins excluded so groonga/lz4/lzo/xz/zstd never enter the closure), Apache
-  httpd (server + the 10 conf-loaded modules + mime.types + apr + apr-util + pcre2;
-  mod_ssl/mod_http2/mod_brotli excluded so openssl/nghttp2/brotli stay out)
+  httpd (server, the 16 config-loaded modules, mime.types, apr, apr-util, pcre2
+  and Brotli. The edge handles TLS and HTTP/2, so this bundle excludes
+  mod_ssl and mod_http2.)
   (`bundle_manifest` + `resolve_bundle`): services with no portable static build are
   assembled from Homebrew-bottle ghcr blobs (content-addressed — the URL embeds the
   pinned digest, so bytes can never drift under a URL; anonymous bearer auth), an

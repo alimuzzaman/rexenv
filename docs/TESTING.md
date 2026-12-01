@@ -186,6 +186,12 @@ it can:
   entitled to delete must say so when it goes: the phase gate now names the sweep
   instead of dying inside somebody else's subprocess.
 
+  **Apache on Linux** (ledger #959). The build gate starts the x86_64 bundle in
+  clean Ubuntu 22.04 and 24.04 containers and checks PHP-FPM, rewrite rules and the
+  headers and compression produced by `.htaccess`. The network-tier
+  `linux_trees_check` uses the config RexEnv generates and the catalog's pins.
+  Linux aarch64 runs the base checks for the upstream ten-module bundle.
+
   **`phpmyadmin_update_check` (network tier, 15 Oct 2026, ledger #871–#874) is the
   third family's `adminer_update_check`**: the REAL published manifest against the
   COMPILED-IN key, what the phpMyAdmin family offers (arch-free, never another

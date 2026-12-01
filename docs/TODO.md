@@ -156,6 +156,17 @@ Fourth reconcile; each has found the same shapes, so they are the checklist:
 
 ## Now — actionable code/test work
 
+- [x] **Build the Linux x86_64 Apache bundle with caching and compression modules** ✓ 1 Dec 2026.
+  Clean Ubuntu 22.04 and 24.04 gates loaded all sixteen modules and exercised the six additions
+  through `.htaccess` on xspeed-dev (ledger #959).
+- [ ] **Publish and smoke-test the fork's Apache modules** (branch `xs/qa-server-modules`,
+  `docs/research/qa-server-gaps.md` §4). The owner publishes `httpd-linux-xs1`. Run
+  `linux_trees_check` against the published assets, the macOS smoke check for relinking and
+  the one-time cache refresh, and the Windows smoke check for module loading.
+- [ ] **Build and pin Linux aarch64 Apache with the six additional modules** (ledger #959).
+  Build on a native aarch64 host, then run the same clean-container gates. Until then the
+  config loads the ten modules in upstream's `httpd-linux-1` bundle.
+
 - [ ] **One update channel — open for the three SMOKE rows live per OS** ("Every kind of update is noticed the
   same way", "Settings → Updates installs every kind from one page", "Update all" — macOS, Windows, Linux). They need
   a published `manifest.json` naming a PHP patch newer than the pin — no run has met one yet (0.9.6's §M, 6 Nov 2026,

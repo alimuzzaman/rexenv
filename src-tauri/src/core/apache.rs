@@ -25,7 +25,7 @@
 
 use crate::core::services::RewriteMode;
 use crate::error::Result;
-use crate::platform::traits::Platform;
+use crate::platform::traits::{Arch, Platform};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -129,9 +129,7 @@ const MPM_MODULES: &[(&str, &str)] = &[
     ("unixd_module", "mod_unixd.so"),
 ];
 
-/// The modules the generated conf loads on every OS, in load order: proxy before
-/// proxy_fcgi (module dependency). The Windows mirror gate asserts this exact set exists
-/// in Apache Lounge's zip (`rexenv/runtimes` `httpd-windows.yml`).
+/// Modules required by the generated conf, with proxy before its FastCGI module.
 const MODULES: &[(&str, &str)] = &[
     ("authz_core_module", "mod_authz_core.so"),
     ("dir_module", "mod_dir.so"),
@@ -142,6 +140,23 @@ const MODULES: &[(&str, &str)] = &[
     ("proxy_module", "mod_proxy.so"),
     ("proxy_fcgi_module", "mod_proxy_fcgi.so"),
 ];
+
+/// Plugin caching rules need these modules. An unknown directive makes httpd
+/// reject the whole `.htaccess` with a 500. In httpd 2.4, mod_filter provides
+/// `AddOutputFilterByType` for both compression modules.
+const HTACCESS_MODULES: &[(&str, &str)] = &[
+    ("headers_module", "mod_headers.so"),
+    ("expires_module", "mod_expires.so"),
+    ("setenvif_module", "mod_setenvif.so"),
+    ("filter_module", "mod_filter.so"),
+    ("deflate_module", "mod_deflate.so"),
+    ("brotli_module", "mod_brotli.so"),
+];
+
+/// The Linux aarch64 pin still uses upstream's ten-module bundle.
+pub fn has_htaccess_cache_modules(os: &str, arch: Arch) -> bool {
+    os != "linux" || arch == Arch::X86_64
+}
 
 /// Per-mode request routing. Single + subdomain-multisite need only the WP
 /// front-controller fallback (mod_dir's `FallbackResource`); subdirectory
@@ -182,7 +197,8 @@ pub(crate) const SUBDIRECTORY_MULTISITE_RULES: &str = "RewriteRule ^/index\\.php
 /// mod_rewrite (mod_proxy_fcgi forwards it as a FastCGI param — the nginx
 /// vhosts' `fastcgi_param HTTPS $rexenv_https` equivalent); without it
 /// WordPress `is_ssl()` is false: http:// asset URLs (mixed content) and a
-/// broken wp-admin login. mod_setenvif isn't bundled, hence mod_rewrite. `env` (§1.6, validated by
+/// broken wp-admin login. The map is a mod_rewrite rule because mod_setenvif was not
+/// bundled when it was written; it is now, and the rule works as it is. `env` (§1.6, validated by
 /// `site_env::validate`) becomes `SetEnv` lines — mod_env adds them to the
 /// request's subprocess env, which mod_proxy_fcgi forwards as FastCGI params
 /// (the same per-REQUEST delivery as nginx's `fastcgi_param` lines; the shared
@@ -204,6 +220,7 @@ pub(crate) const SUBDIRECTORY_MULTISITE_RULES: &str = "RewriteRule ^/index\\.php
 #[allow(clippy::too_many_arguments)] // flat mirror of the site's serving inputs
 pub fn generate_config(
     os: &str,
+    arch: Arch,
     basedir: &Path,
     docroot: &Path,
     domain: &str,
@@ -219,6 +236,7 @@ pub fn generate_config(
         .iter()
         .filter(|_| layout.loadable_mpm)
         .chain(MODULES.iter())
+        .chain(HTACCESS_MODULES.iter().filter(|_| has_htaccess_cache_modules(os, arch)))
         .map(|(name, file)| format!("LoadModule {name} \"{}/{file}\"\n", layout.modules_dir))
         .collect();
     let set_env: String = env
@@ -317,6 +335,7 @@ pub fn desired_config(
 ) -> Result<String> {
     Ok(generate_config(
         std::env::consts::OS,
+        platform.binaries().arch(),
         basedir,
         docroot,
         domain,
@@ -389,8 +408,13 @@ mod tests {
     }
 
     fn cfg_on(os: &str, mode: RewriteMode, env: &[(String, String)]) -> String {
+        cfg_for_arch(os, Arch::X86_64, mode, env)
+    }
+
+    fn cfg_for_arch(os: &str, arch: Arch, mode: RewriteMode, env: &[(String, String)]) -> String {
         generate_config(
             os,
+            arch,
             Path::new("/cache/httpd-2.4.68"),
             Path::new("/Sites/ap site/public"),
             "ap.rex",
@@ -433,14 +457,15 @@ mod tests {
                 .collect()
         };
         assert_eq!(strip(&mac), strip(&win));
-        // The module SET Windows loads is exactly what the mirror gate asserts exists in the zip.
+        // The Windows zip ships the base and caching modules as DLLs.
         let win_modules: Vec<&str> = win.lines().filter(|l| l.starts_with("LoadModule")).collect();
-        assert_eq!(win_modules.len(), MODULES.len());
+        assert_eq!(win_modules.len(), MODULES.len() + HTACCESS_MODULES.len());
         assert_eq!(Layout::for_os("windows").bin, "bin/httpd.exe");
         assert_eq!(Layout::for_os("linux").bin, "bin/httpd", "every POSIX host reads the bottle layout");
         // Windows paths are spelled with forward slashes everywhere the conf names one.
         let win_paths = generate_config(
             "windows",
+            Arch::X86_64,
             Path::new("C:\\Users\\Linkon Miyan\\AppData\\Local\\rexenv\\rexenv\\data\\bin\\httpd-2.4.69"),
             Path::new("C:\\Users\\Linkon Miyan\\Sites\\ap site\\public"),
             "ap.rex", 8300, 9783, RewriteMode::Single, &[],
@@ -492,16 +517,45 @@ mod tests {
         assert!(c.contains("TypesConfig \"/cache/httpd-2.4.68/.bottle/etc/httpd/mime.types\""));
         assert!(!c.contains("@@HOMEBREW"));
         // Every LoadModule is in the bundle's include list — a conf loading an
-        // unbundled module would fail at spawn on a fresh cache.
+        // unbundled module would fail at spawn on a fresh cache. Both macOS tiers render
+        // this conf (Legacy13 runs the 2.4.65 bundle), so both are checked.
         use crate::core::binaries;
-        use crate::platform::traits::Arch;
-        let bundle =
-            binaries::bundle_manifest("httpd", binaries::pins().httpd, "macos", Arch::Arm64)
-                .expect("httpd bundle pinned");
-        let includes = bundle.parts[0].include;
-        for (_, file) in MODULES {
-            let rel = format!("lib/httpd/modules/{file}");
-            assert!(includes.iter().any(|i| *i == rel), "{rel} not bundled");
+        for version in [binaries::pins().httpd, "2.4.65"] {
+            for arch in [Arch::Arm64, Arch::X86_64] {
+                let bundle = binaries::bundle_manifest("httpd", version, "macos", arch)
+                    .expect("httpd bundle pinned");
+                let includes = bundle.parts[0].include;
+                for (_, file) in MPM_MODULES.iter().chain(MODULES).chain(HTACCESS_MODULES) {
+                    let rel = format!("lib/httpd/modules/{file}");
+                    assert!(includes.iter().any(|i| *i == rel), "{rel} not bundled in httpd {version}");
+                }
+                // mod_brotli links brotli's encoder: without the part, the relink fails
+                // the whole bundle ("lib/libbrotlienc.1.dylib is not in the bundle").
+                let brotli = bundle.parts.iter().find(|p| p.formula == "brotli").expect("brotli part");
+                assert!(brotli.include.contains(&"lib/libbrotlienc.1.dylib") && brotli.include.contains(&"lib/libbrotlicommon.1.dylib"), "httpd {version}");
+            }
+        }
+    }
+
+    #[test]
+    fn load_module_matches_the_httpd_bundle() {
+        for (os, arch, expected) in [
+            ("macos", Arch::Arm64, true),
+            ("macos", Arch::X86_64, true),
+            ("windows", Arch::X86_64, true),
+            ("linux", Arch::X86_64, true),
+            ("linux", Arch::Arm64, false),
+        ] {
+            let c = cfg_for_arch(os, arch, RewriteMode::Single, &[]);
+            let dir = Layout::for_os(os).modules_dir;
+            for m in ["headers", "expires", "setenvif", "filter", "deflate", "brotli"] {
+                assert_eq!(
+                    c.contains(&format!("LoadModule {m}_module \"{dir}/mod_{m}.so\"\n")),
+                    expected,
+                    "{os} {arch:?}: {m}\n{c}"
+                );
+            }
+            assert!(c.contains("LoadModule proxy_fcgi_module"), "{os} {arch:?}");
         }
     }
 

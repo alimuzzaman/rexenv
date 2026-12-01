@@ -154,6 +154,7 @@ rexenv/
 ├── scripts/                    # verify.sh (THE pre-commit bar) · verify-full.sh
 │   │                           #   live-checks.sh (tiered L1 runner) · build-cli.sh
 │   │                           #   windows-check.sh (Windows x64 compile check, cargo-xwin)
+│   ├── runtimes/               # this fork's Linux httpd build + gate (copied from rexenv/runtimes)
 │   ├── wk-checks/              # Playwright WebKit render checks (L2) + README
 │   └── video/                  # narrated tutorials, launch intro + feature tour, recorded from the real UI (dev only) + README
 │

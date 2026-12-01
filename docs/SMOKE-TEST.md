@@ -893,6 +893,25 @@ WebView2, so the row is the real webview on each OS.
   rename but `apache-<domain>-error.log` surviving delete — `apache::error_log_path` is now
   swept on both (72fc47df).
 
+## Apache override — a plugin's caching and compression `.htaccess` (1 Dec 2026, this fork)
+- [ ] Switch a WordPress site to **Apache**. In its docroot, add an `.htaccess` (or let a
+  caching plugin write one) with `Header set X-Smoke "ok"`, `ExpiresActive On` +
+  `ExpiresByType text/css "access plus 1 hour"`, `SetEnvIf Request_URI "\.css$" SMOKE=1`,
+  and `AddOutputFilterByType BROTLI_COMPRESS text/css` + `AddOutputFilterByType DEFLATE text/css`
+  (one line per filter: on one line a second name is read as a media type). Fetch a stylesheet with
+  `curl -sI -H 'Accept-Encoding: br' https://<site>/wp-includes/css/dashicons.css`: **200**,
+  `x-smoke: ok`, `cache-control: max-age=3600`, `content-encoding: br`; with
+  `Accept-Encoding: gzip`, `content-encoding: gzip`.
+  **Why it is worth a step:** until this change httpd loaded none of these modules, and one
+  unknown directive makes it refuse the whole `.htaccess` — every request under it a 500
+  (`Invalid command 'Header'`, Miu's QA sites on xspeed-dev). `AddOutputFilterByType` needs
+  mod_filter, which the audit did not name; the Linux gate found it.
+  **macOS also proves the bundle refetch:** an install that ran Apache before this build has a
+  cached `bin/httpd-2.4.68` without the six modules; the first Apache start after the update
+  must fetch it again (`.rexenv-prepared` reads `1+modules-16`) rather than fail on
+  `LoadModule headers_module` (ledger #331, #959).
+  Open on macOS. On Linux x86_64, both build gates and the headless check passed (ledger #959).
+
 ## OpenLiteSpeed override (4 Oct 2026 — `docs/archive/PLAN-openlitespeed.md`)
 Proven headless on macOS 26 and the Ubuntu 22.04 arm64 VM (`openlitespeed_site_check`, sandbox
 tier). The rows below ran against the RUNNING app — a release build swapped into the macOS 15.8
@@ -3320,6 +3339,12 @@ the login keychain, a root LaunchDaemon, the Dock); Windows reaches the same use
 promises by different machinery (`docs/PLATFORMS.md` §3, §7), and a step that names a Mac
 mechanism is not a step a Windows tester can pass or fail.
 
+- [ ] **Apache `.htaccess` caching and compression modules** (1 Dec 2026, this fork): the main
+  body's row, on Windows. Apache Lounge's zip already holds `mod_headers`, `mod_expires`,
+  `mod_setenvif`, `mod_filter`, `mod_deflate`, `mod_brotli` with `brotlienc.dll` and `z.dll`
+  beside `httpd.exe` (read from the pinned zip, ledger #959); no Windows run has loaded them.
+  Open.
+
 **Where this section has run** (the ✓ rows name which): the **clean Windows 11 Pro 24H2 VM**
 (26100.4349 — UTM on the Mac, an ARM guest running the x64 build under emulation, so timings
 are not a PC's; D6) — runs 1–6, 19–21 Sep 2026, driven from a screenshot-guarded click helper
@@ -3995,6 +4020,13 @@ supported target (22.04 LTS or newer, x86_64 or aarch64 — D-L4 of `docs/PLAN-l
 every mechanism below is systemd's, polkit's or the desktop's (`docs/PLATFORMS.md` §3, §8).
 **P1 first, before anything else in this file** — it is the row that can break the tester's
 own internet.
+
+- [ ] **Apache `.htaccess` caching and compression modules** (1 Dec 2026, this fork): the main
+  body's row, on Linux x86_64, against the fork's own `httpd-linux-xs1` — after the owner
+  publishes that release. The clean Ubuntu 22.04 and 24.04 build gates passed.
+  `linux_trees_check` passed on xspeed-dev using the staged bundle on 1 Dec 2026.
+  A fresh download from the release and a check through the installed app are still
+  due. The aarch64 example runs the base checks against the upstream ten-module bundle.
 
 **Where this section has run** (the ✓ rows name which): the **Ubuntu 22.04 arm64 UTM VM** (the
 installed deb, GNOME desktop, real polkit and systemd-resolved — 24–27 Sep 2026); the **Dell's

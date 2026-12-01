@@ -297,6 +297,18 @@ ncurses' libtinfo (X11) and the GCC runtime (GPL-3.0 with the runtime library ex
 httpd, apr and apr-util (Apache-2.0), PCRE2 (BSD-3) and expat (MIT). The same refusal as nginx's
 applies: no pinned licence archive, no resolve.
 
+**This fork's x86_64 httpd** replaces `httpd-linux-1` on that arch: the same build from
+`scripts/runtimes/build-httpd.sh` (a copy of `rexenv/runtimes`' Apache-2.0 scripts), plus
+mod_headers, mod_expires, mod_setenvif, mod_filter, mod_deflate and mod_brotli, published by
+the fork as release `httpd-linux-xs1` on `alimuzzaman/rexenv` with its sources and build
+scripts beside it. Two more libraries are compiled in, so their licences join the archive:
+**zlib** 1.3.2 (Zlib licence, inside `mod_deflate.so`) and **Brotli** 1.2.1 (MIT, Google,
+inside `mod_brotli.so`).
+
+On macOS the httpd bundle now also takes Homebrew's **Brotli** bottle (MIT) for
+`mod_brotli.so`. Like every bottle it is Homebrew's build, downloaded by the app at runtime,
+not distributed by rexenv.
+
 ## PHP 8.0-8.5 — rexenv's own builds (downloaded at runtime, distributed BY US)
 
 Same standing as the 7.4 row below, for a different reason: these versions ARE

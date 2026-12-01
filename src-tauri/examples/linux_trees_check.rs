@@ -10,12 +10,17 @@
 //!      the pinned digest, extracting with `TarGzTree { strip: 0 }` so the layout lands at the
 //!      cache dir's root, and staging the licence archive beside it.
 //!   2. The layout every reader expects: `redis::redis_server_bin`, `mariadb::mariadbd_bin` +
-//!      the three bootstrap SQL files, `apache::httpd_bin` + the ten modules + the mime map.
+//!      the three bootstrap SQL files, `apache::httpd_bin` + its modules + the mime map.
 //!   3. `DbEngine::Redis.start` (the shared server's real arguments) answers PING and SET/GET.
 //!   4. `DbEngine::Mariadb.start` — its own `initialize` (the `--bootstrap` over stdin) and
 //!      start — then CREATE/INSERT/SELECT through `sql_client_bins`' client, and a dump.
 //!   5. httpd with the conf `apache::write_config` renders for Linux: `-t`, then a static file,
-//!      an `.htaccess` rewrite, a dotfile 404, and `.php` to a throwaway php-fpm pool.
+//!      an `.htaccess` rewrite, a dotfile 404, and `.php` to a throwaway php-fpm pool; and the
+//!      `.htaccess` caching and compression rules plugins write (Header, ExpiresByType,
+//!      SetEnvIf, DEFLATE, BROTLI_COMPRESS), each by the response header it adds.
+//!
+//! The caching and compression checks run against the fork's sixteen-module x86_64
+//! bundle. The upstream aarch64 bundle runs the base checks.
 //!
 //! Uses the engines' FIXED ports (16379, MariaDB's) like `redis_bundle_check`: stop the stack
 //! first (service tier). Every process it starts is `Reaped`.
@@ -61,6 +66,7 @@ async fn main() -> std::process::ExitCode {
     ]);
     let (plat, _sandbox) = common::sandbox("linux_trees_check");
     let mut checks = common::Check::new("linux_trees_check");
+    let cache_modules = apache::has_htaccess_cache_modules("linux", plat.binaries().arch());
 
     // ── 1–2. Resolve, layout, licences ───────────────────────────────────────────
     let redis_v = DbEngine::Redis.default_version();
@@ -93,10 +99,11 @@ async fn main() -> std::process::ExitCode {
     checks.is("mariadbd + clients + bootstrap SQL + errmsg + charsets",
         mariadb::mariadbd_bin(&maria_dir).is_file() && maria_files.iter().all(|f| maria_dir.join(f).is_file()), "layout");
     let layout = apache::layout();
-    checks.is("httpd + the ten modules + the mime map (the bottle layout, so no Layout arm)",
+    let module_count = if cache_modules { 16 } else { 10 };
+    checks.is(&format!("httpd + {module_count} modules + the mime map"),
         apache::httpd_bin(&httpd_dir).is_file()
             && httpd_dir.join(layout.mime_types).is_file()
-            && httpd_dir.join(layout.modules_dir).read_dir().map(|d| d.count()).unwrap_or(0) == 10,
+            && httpd_dir.join(layout.modules_dir).read_dir().map(|d| d.count()).unwrap_or(0) == module_count,
         "layout");
 
     // ── 3. Redis through DbEngine ────────────────────────────────────────────────
@@ -145,7 +152,19 @@ async fn main() -> std::process::ExitCode {
     std::fs::write(docroot.join("index.html"), "static-ok\n").unwrap();
     std::fs::write(docroot.join("target.html"), "htaccess-ok\n").unwrap();
     std::fs::write(docroot.join(".env"), "SECRET=1\n").unwrap();
-    std::fs::write(docroot.join(".htaccess"), "RewriteEngine On\nRewriteRule ^from-htaccess$ target.html [L]\n").unwrap();
+    let mut htaccess = String::from("RewriteEngine On\nRewriteRule ^from-htaccess$ target.html [L]\n");
+    if cache_modules {
+        htaccess.push_str(r#"Header set X-Rexenv-Check "header-ok"
+ExpiresActive On
+ExpiresByType text/plain "access plus 1 hour"
+SetEnvIf Request_URI "\.txt$" REXENV_TXT=1
+Header set X-Rexenv-Setenvif "setenvif-ok" env=REXENV_TXT
+AddOutputFilterByType BROTLI_COMPRESS text/plain
+AddOutputFilterByType DEFLATE text/plain
+"#);
+        std::fs::write(docroot.join("big.txt"), "plain text compresses well when it repeats\n".repeat(200)).unwrap();
+    }
+    std::fs::write(docroot.join(".htaccess"), htaccess).unwrap();
     std::fs::write(docroot.join("info.php"), "<?php echo 'php-ok|', $_SERVER['HTTPS'] ?? 'off';").unwrap();
 
     let fpm_bin = binaries::resolve(&*plat, "php-fpm", binaries::pins().php).await.expect("php-fpm");
@@ -169,6 +188,16 @@ async fn main() -> std::process::ExitCode {
     checks.is("static file 200", http("/index.html", None).contains("static-ok"), "static");
     checks.is(".htaccess RewriteRule fires", http("/from-htaccess", None).contains("htaccess-ok"), ".htaccess");
     checks.is("/.env → 404", http("/.env", None).starts_with("HTTP/1.1 404"), "dotfile");
+    if cache_modules {
+        let txt = http("/big.txt", None).to_ascii_lowercase();
+        checks.is(".htaccess Header (mod_headers)", txt.contains("x-rexenv-check: header-ok"), &txt);
+        checks.is(".htaccess ExpiresByType (mod_expires)", txt.contains("cache-control: max-age=3600"), &txt);
+        checks.is(".htaccess SetEnvIf (mod_setenvif)", txt.contains("x-rexenv-setenvif: setenvif-ok"), &txt);
+        checks.is("gzip for Accept-Encoding: gzip (mod_deflate)",
+            http("/big.txt", Some("Accept-Encoding: gzip")).to_ascii_lowercase().contains("content-encoding: gzip"), "deflate");
+        checks.is("br for Accept-Encoding: br (mod_brotli)",
+            http("/big.txt", Some("Accept-Encoding: br")).to_ascii_lowercase().contains("content-encoding: br"), "brotli");
+    }
     checks.is(".php through mod_proxy_fcgi, HTTPS=on from X-Forwarded-Proto",
         http("/info.php", Some("X-Forwarded-Proto: https")).contains("php-ok|on"), "php");
     httpd.reap();

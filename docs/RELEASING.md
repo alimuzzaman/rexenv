@@ -496,6 +496,22 @@ Changelog link points at the website and never moved.
    (macOS, Windows, Linux deb/AppImage × x86_64/aarch64) — step 8 below; then
    `./scripts/check-app-manifest.sh` for each.
 
+## This fork's server package (not a release)
+
+The fork builds one Linux `.deb` for its own servers and publishes nothing. The four manifests keep
+upstream's version, so merges stay clean and the updater compares real versions. Only the package version
+differs: `src-tauri/tauri.fork.conf.json` sets `<upstream version>+xsN`, which dpkg sorts above upstream's
+`<version>` and below its next one. Raise `N` for a second build on the same upstream version.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec tauri build --bundles deb --config src-tauri/tauri.fork.conf.json
+```
+
+Build from a clean commit on Ubuntu 22.04 (a container is enough). `rexenv --print-version` still answers
+upstream's version; `rex version` names the commit. `release-linux-check.sh` expects both to match, so it is
+not run on this package.
+
 ## One-time setup (required before the first automated release)
 
 - **`TAP_TOKEN`** on `rexenv/rexenv` (Settings → Secrets → Actions): a fine-grained PAT with

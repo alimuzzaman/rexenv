@@ -2,7 +2,7 @@
  * Mock data for the static shell (Phase 1 task 0.6). Replaced by real IPC data
  * as backend tasks land. Kept in one place so it's easy to delete later.
  */
-import type { AdminerStatus, DbConsoleStatus, AppInfo, AppUpdateState, UpdateInventory, DbStatus, GlobalStatus, MailDetail, MailList, PhpSetting, PhpVersion, PlatformWords, ServiceInfo, Site, SiteServing , ResolverTldStatus, DriftedTakeover } from "@/types";
+import type { AdminerStatus, DbConsoleStatus, AppInfo, AppUpdateState, UpdateInventory, DbStatus, GlobalStatus, MailDetail, MailList, PhpSetting, PhpVersion, PlatformWords, ServiceInfo, Site, SiteServing, SiteShortlist, ResolverTldStatus, DriftedTakeover } from "@/types";
 
 /** macOS's platform words — the browser shell's answer, and `usePlatformWords`' answer until the backend's
  *  arrives. Must match `src-tauri/src/platform/words.rs` `MACOS` (a test holds them together). */
@@ -37,8 +37,25 @@ export const mockPlatformWords: PlatformWords = {
   pathSep: "/",
   searchingBrowsers: "Chrome and Safari",
   openlitespeedUnavailable: "OpenLiteSpeed is not installed in this build of rexenv — choose Nginx, Apache or FrankenPHP.",
-  apacheUnavailable: "Apache is not installed in this build of rexenv — choose Nginx, FrankenPHP or OpenLiteSpeed.",
+  apacheUnavailable: "Apache is not installed in this build of rexenv — choose Nginx, FrankenPHP or OpenLiteSpeed.",  modKey: "⌘",
+  modKeyIsCommand: true,
 };
+
+/** The dev page's words, with one opt-in: `localStorage["rex-mock-os"] = "windows"` answers
+ *  the shortcut modifier the way a Windows or Linux build does ("Ctrl+", not Command). Without
+ *  it every check of a shortcut would prove the macOS branch only — on the one OS the dev
+ *  machine already is. Only the modifier moves; the other words stay macOS's. */
+export function mockPlatformWordsView(): PlatformWords {
+  let os: string | null = null;
+  try {
+    os = window.localStorage.getItem("rex-mock-os");
+  } catch {
+    // No storage: macOS's words.
+  }
+  return os === "windows"
+    ? { ...mockPlatformWords, modKey: "Ctrl+", modKeyIsCommand: false }
+    : mockPlatformWords;
+}
 
 export const mockAppInfo: AppInfo = {
   name: "rexenv",
@@ -130,12 +147,167 @@ export const mockSites: Site[] = [
   },
 ];
 
+/** **A list shaped like a real one**, for the checks that a four-site fixture
+ * cannot fail: a switcher that must scroll, a row that must fit. Opt-in through
+ * `localStorage["rex-mock-sites"] = "many"` — storage rather than a query
+ * string, because these checks NAVIGATE between sites and a `?param` is gone
+ * after the first click.
+ *
+ * The four hand-written sites stay first (their ids are what every other check
+ * addresses); after them come 23 more modelled on the owner's own list — short
+ * names, `.test` beside `.rex`, external folders — plus the awkward ones: a
+ * name with no break in it, a very long one, a site stopped by the user, an
+ * insecure one, and two agent scratch sites. A tidy fixture is the one that
+ * hid the Sites header's overflow (16 Oct 2026). */
+export function mockSitesView(): Site[] {
+  let mode: string | null = null;
+  try {
+    mode = window.localStorage.getItem("rex-mock-sites");
+  } catch {
+    // No storage (a private window): the plain four.
+  }
+  // `wponly`: the many list with every non-WordPress site left out — the user
+  // with one kind of site, whom a type filter has nothing to offer.
+  if (mode !== "many" && mode !== "wponly") return mockSites;
+  const names = [
+    "bl", "bs", "bs2", "doctor", "ea", "ealite", "eapro", "hisab-counter", "hridoy", "lm",
+    "lms", "MS Test", "MSD", "nx", "nxpro", "px", "sandbox", "shop", "wpdev",
+    "clientportalstagingenvironmentfortheacmecorporationwebsiterebuild",
+    "Client portal staging environment for the acme corporation website rebuild",
+  ];
+  const extra: Site[] = names.map((name, i) => {
+    const slug = name.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+    return {
+      id: `m${i}`,
+      name,
+      domain: `${slug}.${i % 3 === 1 ? "test" : "rex"}`,
+      type: i === 7 ? "laravel" : i === 12 ? "php" : "wordpress",
+      status: i === 9 ? "stopped" : "running",
+      phpVersion: i === 0 ? "7.4" : "8.3",
+      webServer: i === 5 ? "apache" : i === 6 ? "openlitespeed" : "nginx",
+      ssl: i !== 13,
+      path: `~/Sites/${slug}`,
+      createdAt: `2026-07-${String(i + 1).padStart(2, "0")} 09:00:00`,
+      multisite: "none",
+      dbName: `wp_${slug.replace(/-/g, "_")}`,
+      dbEngine: "mysql",
+      xdebug: false,
+      provisioned: true,
+      docrootManaged: i % 3 !== 1,
+      enabled: i !== 9,
+    } as Site;
+  });
+  const scratch: Site[] = ["try-plugin", "repro-4821"].map((name, i) => ({
+    ...mockSites[0],
+    id: `s${i}`,
+    name,
+    domain: `${name}.scratch.rex`,
+    path: `~/Sites/${name}`,
+    dbName: `wp_${name.replace(/-/g, "_")}`,
+    origin: "agent",
+    agentClient: "claude-code",
+    expiresAt: "2099-01-01 00:00:00",
+  }) as Site);
+  const all = [...mockSites, ...extra, ...scratch];
+  return mode === "wponly" ? all.filter((x) => x.type === "wordpress") : all;
+}
+
+/** The dev page's pins and opens, kept in `localStorage` so they survive the
+ *  page loads a check makes. It mirrors `core::site_shortlist` closely enough to
+ *  render — pinned by name, recent newest-first without the pinned, five at most,
+ *  a scratch site refused a pin — and is NOT the rule: the rule is the Rust, with
+ *  its own tests. */
+const PREFS_KEY = "rex-mock-prefs";
+type MockPrefs = Record<string, { pinned?: boolean; openedAt?: string }>;
+function readMockPrefs(): MockPrefs {
+  try {
+    return JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? "{}") as MockPrefs;
+  } catch {
+    return {};
+  }
+}
+function writeMockPrefs(p: MockPrefs) {
+  try {
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+  } catch {
+    // No storage: the pin lasts until the next read, which is honest enough for a mock.
+  }
+}
+export function mockSiteShortlist(): SiteShortlist {
+  const prefs = readMockPrefs();
+  const sites = mockSitesView().filter((s) => prefs[s.id]);
+  const byName = (a: Site, b: Site) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+  const pinned = sites.filter((s) => prefs[s.id].pinned).sort(byName);
+  const recent = sites
+    .filter((s) => !prefs[s.id].pinned && prefs[s.id].openedAt)
+    .sort((a, b) => prefs[b.id].openedAt!.localeCompare(prefs[a.id].openedAt!) || byName(a, b));
+  return {
+    pinned: pinned.map((s) => s.id),
+    recent: recent.slice(0, 5).map((s) => s.id),
+    openedAt: Object.fromEntries(sites.filter((s) => prefs[s.id].openedAt).map((s) => [s.id, prefs[s.id].openedAt!])),
+  };
+}
+export function mockSetSitePinned(id: string, pinned: boolean) {
+  const site = mockSitesView().find((s) => s.id === id);
+  if (pinned && site?.origin === "agent")
+    throw "This is a scratch site an agent made — rexenv removes it when it expires, pinned or not. Keep it first (row menu → Keep this site), then pin it.";
+  const prefs = readMockPrefs();
+  prefs[id] = { ...prefs[id], pinned };
+  writeMockPrefs(prefs);
+}
+let mockOpenSeq = 0;
+export function mockMarkSiteOpened(id: string) {
+  const prefs = readMockPrefs();
+  // Millisecond + a sequence: two opens inside one tick still order.
+  const at = new Date(Date.now() + ++mockOpenSeq).toISOString().replace("T", " ").slice(0, 23);
+  prefs[id] = { ...prefs[id], openedAt: at };
+  writeMockPrefs(prefs);
+}
+
 // Mirrors each mock site's own status so the browser preview shows per-site
 // serving (backend derives this from live upstream + edge state).
 export const mockSitesServing: SiteServing[] = mockSites.map((s) => ({
   domain: s.domain,
   serving: s.status === "running",
 }));
+
+/** The dev page's STACK, for the checks of "Start & …": `localStorage["rex-mock-stack"]`
+ *  = `down` (nothing serves, the edge is off), `fail` (the same, and Start all
+ *  throws a port conflict), `up` or absent (as the fixtures say). `mockStartServices`
+ *  moves `down` to `up`, as a real Start all does, and counts its calls. */
+function mockStack(): string | null {
+  try {
+    return window.localStorage.getItem("rex-mock-stack");
+  } catch {
+    return null;
+  }
+}
+export async function mockStartServices(): Promise<void> {
+  const w = window as unknown as { __rexStarts?: number };
+  w.__rexStarts = (w.__rexStarts ?? 0) + 1;
+  await new Promise((r) => setTimeout(r, 400));
+  if (mockStack() === "fail")
+    throw "Port 443 is in use by nginx (pid 412) — stop it first:\n$ sudo brew services stop nginx";
+  if (mockStack() === "down") window.localStorage.setItem("rex-mock-stack", "up");
+}
+
+/** `mockGlobalStatus`, following the mock stack when a check set one. */
+export function mockGlobalStatusView(): GlobalStatus {
+  const stack = mockStack();
+  if (stack === "down" || stack === "fail")
+    return { ...mockGlobalStatus, summary: "stopped", running: 0 };
+  if (stack === "up") return { ...mockGlobalStatus, summary: "all", running: mockGlobalStatus.total };
+  return mockGlobalStatus;
+}
+
+/** `mockSitesServing` over whichever list `mockSitesView` is serving. */
+export function mockSitesServingView(): SiteServing[] {
+  const off = mockStack() === "down" || mockStack() === "fail";
+  return mockSitesView().map((s) => ({
+    domain: s.domain,
+    serving: !off && s.status === "running" && s.enabled !== false,
+  }));
+}
 
 export const mockServices: ServiceInfo[] = [
   { name: "PHP-FPM 8.3", running: true, pid: 1235, port: 9783, cpuPercent: 0.1, ramMb: 28, kind: "php", version: "8.3.4", isDefault: true },
@@ -155,6 +327,9 @@ export function mockServicesView(): ServiceInfo[] {
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
+  // No row is flagged as "the edge": the real backend sends no such field
+  // (`isRouter` above is the mock's alone — a check that leaned on it passed
+  // while the real app was wrong; see `useStackUp`).
   return mockServices.map((s) =>
     s.running && busy.some((m) => s.name === `PHP-FPM ${m}`)
       ? { ...s, busyNote: "all 10 workers busy — requests are queuing" }
@@ -184,13 +359,13 @@ export function mockServicesView(): ServiceInfo[] {
  *  tidier and would hide any layout that assumes the ports ascend with the list
  *  or sit in one range. Production is not tidy here; neither is this. */
 export const mockPhpVersions: PhpVersion[] = [
-  { unavailableReason: null, minor: "7.4", patch: "7.4.33", serving: null, upstream: null, updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9774, installed: true, isDefault: false, xdebugSupported: false, xdebugUnavailableReason: "Xdebug isn't available for PHP 7.4 — its static build exports no Zend symbols, so it can't load any extension (rexenv's own 7.4.33 build, 14 Aug 2026). No version of Xdebug can change that. Switch the site to PHP 8.0 or newer first.", xdebugVersion: null, postgresSupported: false, updateCost: null, eolSince: "2022-11-28" },
-  { unavailableReason: null, minor: "8.0", patch: "8.0.30", serving: null, upstream: null, updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9780, installed: false, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: null, eolSince: "2023-11-26" },
-  { unavailableReason: null, minor: "8.1", patch: "8.1.35", serving: null, upstream: null, updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9781, installed: true, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: null, eolSince: "2025-12-31" },
-  { unavailableReason: null, minor: "8.2", patch: "8.2.32", serving: null, upstream: "8.2.34", updatable: "8.2.33", upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9782, installed: true, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: "PHP 8.2.33 is upstream's build and cannot reach PostgreSQL — no site here uses it, but PostgreSQL will stop being offered for new sites on this version.", eolSince: null },
-  { unavailableReason: null, minor: "8.3", patch: "8.3.32", serving: "8.3.31", upstream: "8.3.33", updatable: "8.3.33", upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9783, installed: true, isDefault: true, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: "PHP 8.3.33 is upstream's build and cannot reach PostgreSQL. shop.rex uses a PostgreSQL database and would stop reaching it.", eolSince: null },
-  { unavailableReason: null, minor: "8.4", patch: "8.4.23", serving: null, upstream: "8.4.24", updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9784, installed: true, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: null, eolSince: null },
-  { unavailableReason: null, minor: "8.5", patch: "8.5.8", serving: null, upstream: "8.5.9", updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9785, installed: true, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: null, eolSince: null },
+  { unavailableReason: null, minor: "7.4", patch: "7.4.33", serving: null, upstream: null, updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9774, installed: true, isDefault: false, xdebugSupported: false, xdebugUnavailableReason: "Xdebug isn't available for PHP 7.4 — its static build exports no Zend symbols, so it can't load any extension (rexenv's own 7.4.33 build, 14 Aug 2026). No version of Xdebug can change that. Switch the site to PHP 8.0 or newer first.", xdebugVersion: null, postgresSupported: false, updateCost: null, eolSince: "2022-11-28", extensionGap: null },
+  { unavailableReason: null, minor: "8.0", patch: "8.0.30", serving: null, upstream: null, updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9780, installed: false, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: null, eolSince: "2023-11-26", extensionGap: null },
+  { unavailableReason: null, minor: "8.1", patch: "8.1.35", serving: null, upstream: null, updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9781, installed: true, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: null, eolSince: "2025-12-31", extensionGap: null },
+  { unavailableReason: null, minor: "8.2", patch: "8.2.32", serving: null, upstream: "8.2.34", updatable: "8.2.33", upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9782, installed: true, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: "PHP 8.2.33 is upstream's build and cannot reach PostgreSQL — no site here uses it, but PostgreSQL will stop being offered for new sites on this version.", eolSince: null, extensionGap: null },
+  { unavailableReason: null, minor: "8.3", patch: "8.3.32", serving: "8.3.31", upstream: "8.3.33", updatable: "8.3.33", upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9783, installed: true, isDefault: true, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: "PHP 8.3.33 is upstream's build and cannot reach PostgreSQL. shop.rex uses a PostgreSQL database and would stop reaching it.", eolSince: null, extensionGap: null },
+  { unavailableReason: null, minor: "8.4", patch: "8.4.23", serving: null, upstream: "8.4.24", updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9784, installed: true, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: null, eolSince: null, extensionGap: null },
+  { unavailableReason: null, minor: "8.5", patch: "8.5.8", serving: null, upstream: "8.5.9", updatable: null, upstreamCheckedAt: "2026-08-17 09:12:00", fpmPort: 9785, installed: true, isDefault: false, xdebugSupported: true, xdebugUnavailableReason: null, xdebugVersion: "3.5.3", postgresSupported: true, updateCost: null, eolSince: null, extensionGap: null },
 ];
 
 /** The Adminer version row.
@@ -248,9 +423,29 @@ export const mockPhpSettings: PhpSetting[] = [
 ];
 
 export const mockDatabases: DbStatus[] = [
-  { key: "mysql", label: "MySQL", port: 13306, version: "8.4.6", running: true, pid: 1234, cpuPercent: 0.4, ramMb: 480 },
-  { key: "postgres", label: "PostgreSQL", port: 15432, version: "18.6.0", running: false, pid: null, cpuPercent: 0.0, ramMb: 0 },
+  { key: "mysql", label: "MySQL", port: 13306, version: "8.4.6", running: true, pid: 1234, cpuPercent: 0.4, ramMb: 480, note: null },
+  { key: "postgres", label: "PostgreSQL", port: 15432, version: "18.6.0", running: false, pid: null, cpuPercent: 0.0, ramMb: 0, note: null },
 ];
+
+/** The Databases rows as the backend sends them. `?unread=postgres` gives that
+ *  engine core's unread-cluster sentence (ledger #979) — shaped like production:
+ *  two app-data paths with a space in them, far longer than the row is wide,
+ *  which is the case a short friendly note would hide. */
+export function mockDatabasesView(): DbStatus[] {
+  const unread = new URLSearchParams(window.location.search).get("unread");
+  const root = "/Users/dev/Library/Application Support/com.rexenv.app/postgres";
+  return mockDatabases.map((d) =>
+    d.key === unread
+      ? {
+          ...d,
+          note:
+            `Two PostgreSQL 16 data directories exist. In use: ${root}/16/data. Not in use: ${root}/data — its ` +
+            `databases are not listed, and nothing was deleted. To open it instead, stop PostgreSQL ` +
+            `and rename the one in use.`,
+        }
+      : d,
+  );
+}
 
 // Derived from mockServices so the browser mock mirrors the backend's single
 // source of truth: running/total/summary reflect live SERVICES, not site rows.

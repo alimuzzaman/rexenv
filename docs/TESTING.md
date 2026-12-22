@@ -186,7 +186,7 @@ it can:
   entitled to delete must say so when it goes: the phase gate now names the sweep
   instead of dying inside somebody else's subprocess.
 
-  **Apache on Linux** (ledger #959). The build gate starts the x86_64 bundle in
+  **Apache on Linux** (ledger #985). The build gate starts the x86_64 bundle in
   clean Ubuntu 22.04 and 24.04 containers and checks PHP-FPM, rewrite rules and the
   headers and compression produced by `.htaccess`. The network-tier
   `linux_trees_check` uses the config RexEnv generates and the catalog's pins.
@@ -251,7 +251,11 @@ it can:
 
   **`site_matrix_check` (network tier, 11 Sep 2026, ledger #555-#557) walks the
   whole space instead of sampling it**: every pinned PHP × {Blank PHP, WordPress,
-  Laravel} × {MySQL, MariaDB, PostgreSQL} — 63 combinations in about five minutes —
+  Laravel} × {MySQL, MariaDB, PostgreSQL} — 63 combinations in about five minutes
+  (72 with PHP 8.6; it runs on Linux as built in the `linux-check` container — the 22.04 VM
+  walked 7.4, 8.3, 8.5 and 8.6, 36 combinations, on 1 Dec 2026. Its Laravel rows use the
+  machine's own Composer home: an expired GitHub token there fails every one of them, which
+  is the machine and not the PHP — `COMPOSER_HOME=<an empty dir>` takes it out) —
   through `site_provision_job`, a front-page request on the site's own PHP build,
   the site's database asked of the CLUSTER, and `delete_site`. Refused combinations
   are asserted refused, fast, and leaving no folder. Its first run found three
@@ -397,6 +401,17 @@ it can:
   which "the shim was there" cannot be told from "this PHP had it anyway"), then ON, and
   asserts `ini_get` verbatim, `getenv`/`$_ENV`, and a real `mail()` that ran a fake
   sendmail at a path WITH A SPACE with sendmail's argv and the message on stdin.
+  **`site_restart_refusal_check` (sandbox tier, 16 Nov 2026, ledger #444) holds the one
+  outcome no other layer can reach.** `restart_site_backend` answers `Refused` only for an
+  ADOPTED backend asked by a process the stack guard does not trust — and the guard is always
+  open under `cfg(test)` while the real app is never refused, so neither a unit test nor a
+  `rex site restart` can meet it. A live-check example is exactly the process the guard exists
+  to stop, so it is also the only one that can prove it: a real FrankenPHP on a fixture port,
+  adopted through `adopt_startup`, refused twice (same pid, still answering — the second call
+  proves the backend was put back), then the control on the same manager with the guard
+  opened (`Backend`, a different pid). Opening the guard in an example is safe only on a
+  `common::sandbox` platform: the ownership marker is the sandbox's app-data dir, so nothing
+  of the user's can be adopted, and `stop_all` is never called.
   Leg 4 (3 Sep 2026) hands the guard a LIVE stand-in parent with a start time that is not
   its own — the recycled-pid shape, reproduced without recycling a pid — and requires the
   share to end while the stand-in survives. `valet_import_check` gained step 3b the same
@@ -697,6 +712,58 @@ it can:
 
 ### L2 — Render (`scripts/wk-checks/`, Playwright WebKit + mockIPC dev routes)
 
+- **Check (14 Nov 2026): `servefirst.js`** (#969) — "Start & …": with the services off a click
+  starts them once and opens only after the site serves; a failed start opens nothing; a
+  user-stopped site is never started; the menu slot's four states. The dev page gained a mock
+  STACK (`rex-mock-stack`: `down` → Start all moves it to `up`; `fail` → Start all throws) —
+  before it nothing could render "services off" over the mock list, so no check could have seen
+  a "Stop site" under a stopped row. `window.open` is recorded WITH the start count, because
+  "it opened" and "it opened after the start" are different claims. **The mock lied once, the same
+  day:** the first "is the stack up" read `isRouter` off the service list — a field the mock had and
+  `services_status` never sends — so the check was green and the real app wrong (a stopped-by-you
+  site offered "Start site and services" with 8/8 running; seen on the macOS VM). A hook that reads
+  a field gets that field looked up in the Rust DTO, not in `mock.ts`. **What it cannot see:** a
+  real Start all (its time, a macOS password prompt in the middle of the click) — SMOKE.
+- **Pinned + recently opened (14 Nov 2026, #966–#968) — which layer holds what.** L0, on any
+  host: `core::site_shortlist` (the order; a scratch site refused a pin; the tray's order),
+  `state::store::a_pin_and_an_open_each_write_only_their_own_column`, `state::db::v46_…` (the
+  migration beside existing rows, the cascade, NOT NULL). L2 `sitepins.js`: the window's
+  surfaces render that order. The dev page's prefs are a `localStorage` mock that MIRRORS
+  core — so L2 says nothing about the rule, and a change to the order is tested in Rust.
+  Nothing automated sees the tray's menu or a pin surviving a restart: SMOKE.
+- **Check (14 Nov 2026): `sitesrow.js`** (#964, #965) — the Sites list over 27 production-shaped
+  sites at three widths: row actions visible with no hover, quiet normal rows, the menu equal
+  from `⋮` and right-click, the header's counts, the view kept across a site visit, the keys.
+  Its first green was not trusted: five plants, and one (the row answering a key pressed on one
+  of its own buttons) PASSED — the check had no keyboard leg for a row action, so it gained one.
+  `mockSitesView` gained `wponly` for the one-type header. **What it cannot see:** that WebView2
+  and WebKitGTK deliver `contextmenu` and suppress their own menu — SMOKE.
+- **Check (14 Nov 2026): `siteactions.js`** (#963) — the site page COUNTS its controls: browser,
+  editor, Magic Login and Open folder once each on Overview, no Quick links, no second door to a
+  tab; the value of PHP/server once; ⋯ = Stop site · Duplicate · Delete; a confirmed delete
+  leaves for the list. A count, because "the duplicate is gone" is a claim a returning tile would
+  falsify silently. `openin.js` changed with it: the tiles it measured are gone, so it now holds
+  the two names that had to survive them (the editor's button, the browser's name with no icon).
+  **What it cannot see:** the real delete and revert (the dev page's `deleteSite` is a no-op) —
+  the L0/L1 proofs of those are unchanged, and the SMOKE row presses them from the site page.
+- **Check (14 Nov 2026): `sitekey.js`** (#962) — Mod+K, every key leg under BOTH sets of words
+  (`rex-mock-os=windows` answers the modifier as a Windows/Linux build does): the OS's chord
+  opens, the other's does not; not over a dialog, not from a terminal, not a second list; the
+  hints name this OS's key. **What its first run found:** the switcher opened over the New site
+  dialog — the "is a dialog open" test read `role="dialog"`, which one of five modals carried;
+  hence the L0 guard `every_modal_backdrop_holds_a_panel_that_says_it_is_a_dialog` (#961).
+  **What it cannot see:** a live xterm (no PTY on the dev page — the leg builds xterm.js's
+  `.xterm` root), and whether WebView2 / WebKitGTK hand Ctrl+K to the page at all — SMOKE.
+- **Check (14 Nov 2026): `siteswitch.js`** (#959, #960) — the site switcher on a site page: every
+  site listed, the tab kept, a tab the target lacks → Overview (typed URLs too), search by
+  name/domain/extra domain, keyboard to the last row, focus back on Esc, a 940 px window.
+  **The fixture is the finding:** the dev routes served four sites, and four rows never scroll — a
+  capped list, an unreachable last row and a breadcrumb that does not truncate all pass on it.
+  `mockSitesView` (opt-in, `localStorage["rex-mock-sites"]="many"`) serves 27 modelled on the
+  owner's list, with the awkward ones: a no-break name, a very long one, a site stopped by the
+  user, an insecure one, two scratch sites. Storage, not a `?param`: these checks NAVIGATE, and a
+  query string is gone after the first click. The tree has no TypeScript unit runner, so the tab
+  rule (a pure function) is proven here, through the page that calls it.
 - **Check (27 Oct 2026): `detailheader.js`** (#925) — the Site page header at 940 (the Dell's width),
   980 and 1180 for the four mock sites plus three injected names (`smoke1w`; a very long spaced one;
   a very long no-break one): name, pill and actions never intersect, the name one line, a name of
@@ -706,6 +773,12 @@ it can:
   "no overlap, one line" at 980, and passed a fix that cut `smoke1w` to "S" on the Dell at ~945: it
   now measures readability at the Dell's width too. Red on both earlier layouts.
 
+- **Check (2 Dec 2026): `phpselect.js`** — New Site's PHP / Web server / Database selects: every
+  option, in the control's own font, fits the CLOSED control less the chevron (a closed select shows
+  the chosen option whole or cut). Fixture `?view=newsite&php86=1`: an installed 8.6 with a three-name
+  gap, every server and engine offered. **What it cost:** equal thirds cut `8.6 — no swoo` on the 15.8
+  VM; the first run also showed `7.4 — end of life` and `OpenLiteSpeed (.htaccess + LSCache)` cut —
+  both shipped for months, unmeasured. Planted (the 3-column grid; the whole-list tag) → red.
 - **Check (27 Oct 2026): `serverselect.js`** (#924, issue #8) — the Site page's Web server select
   inside its card at 980 and 1440, and the width a CLONE of it asks for (outside the flex row, no
   max-width) inside the card's content box. **What it cost:** the edge assertion alone passed on the
@@ -933,14 +1006,31 @@ commands/ 9 — commands/ is 1.7% of tests for ~20 files of orchestration):
   First run: 100 assets matched, every URL answered (Windows FrankenPHP and httpd joined the list).
   **Since 23 Sep 2026 it enumerates EVERY tier's pin set** (`PinSet::ALL_TIERS`, deduped by
   label — 130 targets, 23 Sep 2026): the Legacy13/14 rows a macOS 13/14 host resolves are probed and hashed from a
-  standard host, which is the only place a sweep runs. `legacy_pins_check` (network tier) is
+  standard host, which is the only place a sweep runs. **Since 16 Nov 2026 the sweep installs each tier before it
+  enumerates and dedups by label AND url** — PostgreSQL's legacy rows carry the standard version string and differ
+  only in the bytes (ledger #972), so a label-only dedup swept theseus's three times and ours never. For the same
+  reason `legacy_pins_check`'s PostgreSQL leg resolves into a PRIVATE binary cache
+  (`common::sandbox_platform_private_bin_at`): `common::sandbox` shares the real cache on purpose, and this Mac's
+  already holds theseus's `postgres-18.6.0`, which a legacy resolve would have been handed and called ours. `legacy_pins_check` (network tier) is
   the RUN half: each legacy artifact resolved through the real download/relink/re-sign path
   into a sandbox platform and answering `--version` — on THIS macOS, so it proves the bytes
   and the relink, not the load on 13 itself (that is `minos` + T7's VM,
   `docs/PLAN-macos-13-floor.md`). `legacy_upgrade_check` (network tier, ledger #712) is the
   OS-upgrade half: each legacy engine writes a row into a sandbox datadir on a fixture port,
   and the standard pin of the same series starts on that directory and reads it back —
-  MySQL 8.4 / 8.0, MariaDB 12 / 11.4, all four on 23 Sep 2026.
+  MySQL 8.4 / 8.0, MariaDB 12 / 11.4, all four on 23 Sep 2026. **PostgreSQL is the opposite case and has its
+  own check, `postgres_tier_move_check` (network tier, ledger #973)**: a major does NOT open another major's files,
+  so the proof is that the cluster KEEPS its server — 16 writes a row as a Legacy14 default, the tier becomes
+  Standard, 16 still starts on the same directory and reads it, 18 gets its own, and the control runs the 18
+  server on the 16 cluster to show the refusal is real. Its L0 twin plants `PG_VERSION` files under a platform
+  that owns only a temp app-data root — `platform::current()` there would read the developer's own cluster,
+  which since #973 decides the answer. **The cluster nothing opens (#979)** is L0 on the same fixture
+  (`a_postgres_cluster_nothing_opens_is_named_on_its_row`: the shadowed cluster, the rename that brings it
+  back, an unoffered major, MySQL unasked) and WebKit for the row: `scripts/wk-checks/dbnote.js`, fixture
+  `/databases?unread=postgres` — the whole sentence, under the name, warning colour, no horizontal scroll at
+  1300 and 980. Its L1 is leg 2b of `postgres_tier_move_check`: a second real 16 cluster shadows the first, the note names
+  both directories, and after the rename the sentence recommends a real server reads the old row again. None of the three
+  has seen a host the old rule really stranded, and the mock's sentence is typed, not core's output.
 - **The design system's colour contrast was asserted in one comment and checked
   nowhere** (#337, scan landed 16 Aug 2026). `every_text_on_surface_pairing_meets_wcag_aa`
   and `every_rex_colour_class_names_a_token_that_exists` in `core::copy_scan` derive
@@ -1309,6 +1399,11 @@ builds are for EXAMPLES; the app itself comes from the Dell.
   nobody has written yet would be switched off, and then it would be off on the day it
   mattered; a fetch that fails for any OTHER reason is a failure. Does NOT cover the
   download, the swap or the relaunch. Ledger #518–#524.
+- `php_offer_check` (network, all three OSes) — the PHP patches THIS OS's signed manifest carries are
+  OFFERED here: fetches and verifies the host OS's own document, then for every minor it carries a patch of
+  asks `php_newer_than` with the platform's pool and the apply's own gate (`binaries::manifest` with
+  `catalog_name()`). Downloads nothing, starts nothing. Written for #983 — every L0 catalog was built in the
+  macOS shape, so the Windows document's `php`-only rows offered nothing and every test stayed green.
 - `php_update_check` (network) — the in-app PHP update chain end to end against the LIVE signed manifest: verify against the compiled-in key, resolve a patch this build was never made with, download it through the existing digest gate (the first time that gate compares against a network-supplied number), run the interpreter, serve FastCGI from it, and check the selection/floor/revert. Does NOT cover the live pool swap on the production port — that is SMOKE-TEST. Ledger #351.
   tier) sees the texts land** — beside `php` AND `php-fpm`, which are separate
   artifacts published by separate resolves. The field-repair path (a cache
@@ -1346,6 +1441,15 @@ the socket still accepts and nothing answers, so the supervisor must replace it 
 restart` (no prompt, the sudoers set), on macOS the admin prompt for `kickstart -k`. On macOS, `sudo -v`
 does not carry to a later `sudo -n` over a non-tty SSH: pipe the password to every `sudo -S`, or the resume
 never comes and the run turns into the wedge case.
+
+**IPv4 loopback turned away from a live edge, on purpose** (19 Nov 2026, #975/#978 — macOS too): a
+packet-filter rule that RESETS `127.0.0.1:443` leaves the edge listening and `[::1]` answering, which
+is the state a user's Mac was in. Linux: `sudo iptables -I INPUT -p tcp -d 127.0.0.1 --dport 443 -j
+REJECT --reject-with tcp-reset`, undone with the same line and `-D`. macOS: `echo 'block return in quick
+on lo0 proto tcp from any to 127.0.0.1 port 443' > /tmp/p.conf; sudo pfctl -ef /tmp/p.conf`, undone with
+`sudo pfctl -f /etc/pf.conf; sudo pfctl -d`. Check it took with `nc -vz 127.0.0.1 443` (refused) and
+`nc -vz ::1 443` (connects) before reading anything rexenv says. A rule that DROPS instead gives a
+timeout — the unreadable reading, a different branch.
 
 **A power cut, on purpose** (29 Sep 2026, #740): `utmctl stop Ubuntu --kill` is a cut, not a
 shutdown. A root file written by a plain `cp` and killed 10 s later reliably comes back ZERO bytes
@@ -1928,7 +2032,10 @@ bloating the fast path:
   `windows_files_check` (#597/#598) is driven by `scripts/probes/windows-files-check.sh`, because
   "owner-only" is a claim about OTHER accounts: the runner reads the files back as
   `NT AUTHORITY\LOCAL SERVICE` through a scheduled task, and cleans task, folder and exe on exit.
-  `windows_php_pool_check` (#601) starts a PHP minor through `PhpFpmPools` and speaks FastCGI to it
+  `windows_php_pool_check` (#601; `POOL_MINOR=8.6` runs it on another pinned minor — 8.3 is the
+  default, and 8.6, the first `vs18` build, ran on the Dell on 1 Dec 2026. Run it from the SSH
+  session, not a scheduled task: Task Scheduler's job forbids the group's own job and the pool
+  refuses to start, correctly) starts a PHP minor through `PhpFpmPools` and speaks FastCGI to it
   itself — a child's answer, not a port probe, is what shows the group serves.
   `windows_nginx_check` (#602) puts the shared nginx in front of that group under a sandbox root
   with a space in it, and proves stop by the process table (master AND worker gone), not the port.

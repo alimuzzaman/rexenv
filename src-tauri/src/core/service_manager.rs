@@ -990,6 +990,16 @@ impl ServiceManager {
         // restarts it anyway. The stack guard still holds for a live-check example (ledger #927).
         if platform.edge().is_installed() {
             proxy::guard_live_edge(platform)?;
+            // "Ours is what holds :443" is true only while the supervisor RUNS an edge. With no
+            // supervised process and no live admin socket, whatever holds the port is somebody
+            // else's — and the reinstall below cannot free it: the edge came up on the IPv6
+            // wildcard alone (macOS) or died on `bind: address already in use` (Linux), and Start
+            // all blamed a busy machine / an admin socket that never came up, naming no holder
+            // (a root `python3` on :443, the 15.8 and Ubuntu VMs, 14 Nov 2026 — Windows, which has
+            // no daemon and so always took the gate below, named it). Ledger #970.
+            if !alive && platform.edge().supervised_process_age().is_none() {
+                ports::ensure_free(platform, self.ports.https, ports::Proto::Tcp, "Caddy (HTTPS)")?;
+            }
         } else {
             // Clear a leftover REXENV edge (its admin socket + :443) so our start isn't
             // blocked (§7.3). Ownership-gated to our own edge — a foreign Caddy on the
@@ -1023,6 +1033,31 @@ impl ServiceManager {
     /// daemon (privileged, OUTSIDE the lock) after `stop_all`.
     pub fn edge_is_daemon(&self) -> bool {
         matches!(self.caddy, CaddyHandle::Daemon)
+    }
+
+    /// **The file the edge's own output is in — the one path a message may send someone to**
+    /// (ledger #974). It depends on HOW the edge runs, and the two answers are different files in
+    /// different folders: a supervised edge writes where its supervisor was told to
+    /// (`EdgeSupervisor::start_log_path` — on macOS `/Library/Logs/rexenv/caddy-start.log`, outside
+    /// the app's log folder since 4 Nov 2026), a child edge writes `logs/caddy-stdout.log`. Start
+    /// all's "nothing is answering port 443" said "check the edge log (Services → Caddy → Logs)",
+    /// which shows only the child's file: a macOS user was sent to a log their edge had never
+    /// written to (0.9.8, 16 Nov 2026). A `Stopped` handle is a belief that can lag the fact
+    /// (#790), so it asks whether a supervisor is installed.
+    pub fn edge_log_path(&self, platform: &dyn Platform) -> String {
+        let Ok(dir) = platform.paths().log_dir() else {
+            return proxy::EDGE_CHILD_LOG.to_string();
+        };
+        let supervised = match self.caddy {
+            CaddyHandle::Daemon => true,
+            CaddyHandle::Stopped => platform.edge().is_installed(),
+            // The legacy osascript edge logs beside the child's file (`proxy::start_privileged`).
+            CaddyHandle::Privileged => return dir.join("caddy-start.log").display().to_string(),
+            CaddyHandle::Child(_) => false,
+        };
+        if supervised { platform.edge().start_log_path(&dir) } else { dir.join(proxy::EDGE_CHILD_LOG) }
+            .display()
+            .to_string()
     }
 
     /// Whether Stop all must stop the edge's OS supervisor: the handle says so, OR the daemon is
@@ -1132,6 +1167,20 @@ impl ServiceManager {
     /// reading it costs nothing — no probe, no wait.
     pub fn edge_blocked(&self) -> bool {
         self.edge_blocked
+    }
+
+    /// Start all's wire gate just read the port as not ours (and not merely slow): mark the edge
+    /// blocked NOW and record it, instead of leaving its row "running" until the watchdog's
+    /// second miss (ledger #978). The watchdog still owns the way back — it clears the flag and
+    /// logs `edge-unblocked` when our marker answers. Nothing to mark with no edge handle (the
+    /// row already says not running) or when already blocked (one event per transition).
+    pub fn block_edge_now(&mut self, platform: &dyn Platform, detail: &str) {
+        if self.edge_blocked || matches!(self.caddy, CaddyHandle::Stopped) {
+            return;
+        }
+        self.edge_blocked = true;
+        self.edge_wire_misses = EDGE_WIRE_MISS_POLLS;
+        log_health_events(platform, &[HealthEvent { service: "Caddy".into(), action: "edge-blocked", detail: detail.to_string() }]);
     }
 
     pub fn is_running(&self) -> bool {
@@ -1777,7 +1826,7 @@ impl ServiceManager {
             &self.site_env,
             &self.site_aliases,
         )?;
-        let before = platform.supervisor().pids_named("nginx");
+        let before = our_nginx_pids(platform, &bins.nginx);
         let mut checks = checks;
         if services::reload_nginx(
             platform,
@@ -1792,19 +1841,33 @@ impl ServiceManager {
             // reality disagree, which the watchdog should be reconciling.
             log::warn!("nginx: nothing to reload — no master was running");
         } else if !before.is_empty() {
-            // The reload is APPLIED only when new workers exist (#955) — awaited by the caller, after the
-            // services lock is dropped, like every other readiness wait.
-            let platform_handle = crate::platform::current();
-            checks.push(ReadyCheck {
-                service: "nginx (the new config)".into(),
-                log: platform.paths().log_dir()?.join("nginx-error.log"),
-                tries: 20,
-                probe: Box::new(move || services::nginx_reloaded(&before, &platform_handle.supervisor().pids_named("nginx"))),
-                bin: None,
-            });
+            checks.push(self.nginx_generation_check(platform, before, bins.nginx.clone())?);
         }
         proxy::reload(platform, &bins.caddy, &cfg.caddyfile, force)?;
         Ok(checks)
+    }
+
+    /// The #955 readiness check: a reload is APPLIED only when a worker pid that was not there
+    /// before exists — awaited by the caller, after the services lock is dropped, like every other
+    /// readiness wait. ONE builder for every place that reloads nginx: `apply_php_settings`' reload
+    /// returned with no check at all until the 7 Nov 2026 review (the first upload after a
+    /// `client_max_body_size` change still hit an old worker's old limit).
+    fn nginx_generation_check(
+        &self,
+        platform: &dyn Platform,
+        before: Vec<u32>,
+        nginx_bin: std::path::PathBuf,
+    ) -> Result<ReadyCheck> {
+        let platform_handle = crate::platform::current();
+        Ok(ReadyCheck {
+            service: "nginx (the new config)".into(),
+            log: platform.paths().log_dir()?.join("nginx-error.log"),
+            tries: 20,
+            probe: Box::new(move || {
+                services::nginx_reloaded(&before, &our_nginx_pids(platform_handle.as_ref(), &nginx_bin))
+            }),
+            bin: None,
+        })
     }
 
     /// Apply a changed per-version PHP settings map: swap in the new map, restart
@@ -1833,7 +1896,7 @@ impl ServiceManager {
         self.ensure_bins(platform).await?;
         // Restart only pools that were actually running; never start a new pool
         // as a side effect of a settings edit.
-        let checks = self.restart_php_pool(platform, minor).await?;
+        let mut checks = self.restart_php_pool(platform, minor).await?;
         // Nginx: regenerate with the new body limits + reload. Caddy routes are
         // untouched by ini settings — no edge reload needed.
         let bins = self.bins()?;
@@ -1846,6 +1909,7 @@ impl ServiceManager {
             &self.site_env,
             &self.site_aliases,
         )?;
+        let (before, nginx_bin) = (our_nginx_pids(platform, &bins.nginx), bins.nginx.clone());
         if services::reload_nginx(
             platform,
             &bins.nginx,
@@ -1858,6 +1922,10 @@ impl ServiceManager {
             // the next start picks it up — but it means the manager's view and
             // reality disagree, which the watchdog should be reconciling.
             log::warn!("nginx: nothing to reload — no master was running");
+        } else if !before.is_empty() {
+            // The same signalled-vs-applied race as the sites reload (#955): without this, the
+            // settings dialog answered before the new `client_max_body_size` served.
+            checks.push(self.nginx_generation_check(platform, before, nginx_bin)?);
         }
         Ok(checks)
     }
@@ -1947,12 +2015,75 @@ impl ServiceManager {
         Ok(checks)
     }
 
+    /// The start plan's items that are ALREADY cached at the version this build wants while a
+    /// running service of that name still executes another rexenv-cached version — what the
+    /// launch must move even though it downloaded nothing (`launch_refetch_stack`).
+    ///
+    /// **Why:** the launch used to move only what IT fetched, so a new pin that was already
+    /// in the cache left every survivor on the old bytes until the user restarted it. Seen
+    /// 2 Dec 2026 on the Dell: FrankenPHP 1.13.6 pre-cached, a build pinning it adopted
+    /// `apw` / `fpw` on 1.13.3 and moved nothing, while macOS and Linux — fetching fresh —
+    /// moved theirs. The same hole for a launch that downloaded the new pin and was quit
+    /// before its restart: the next launch found it cached and moved nothing, forever.
+    /// Asked of the RUNNING processes, as `running_php_patches` asks the pools — a process
+    /// cannot be wrong about which bytes it runs.
+    ///
+    /// Only positive evidence moves a service ([`binaries::runs_off_pin`]): a pid whose
+    /// executable cannot be read (a root or elevated process) is left where it is. Caddy is
+    /// never named: [`Self::restart_onto_fetched`] does not restart the edge, so naming it
+    /// would only repeat that note at every launch. PHP is the pools' own launch step.
+    pub fn running_off_pin(
+        &self,
+        platform: &dyn Platform,
+        plan: &[crate::core::downloads::PlannedBinary],
+    ) -> Vec<crate::core::downloads::PlannedBinary> {
+        let Ok(bin_dir) = platform.paths().bin_dir() else {
+            return Vec::new();
+        };
+        let pids_of = |b: &crate::core::downloads::PlannedBinary| -> Vec<u32> {
+            match b.name.as_str() {
+                "nginx" => self.nginx.iter().map(Proc::id).collect(),
+                "mailpit" => self.mailpit.iter().map(Proc::id).collect(),
+                name => {
+                    if let Some(engine) = DbEngine::ALL.into_iter().find(|e| e.key() == name) {
+                        return self
+                            .dbs
+                            .get(&engine)
+                            .filter(|_| self.db_version(engine) == b.version)
+                            .map(|p| vec![p.id()])
+                            .unwrap_or_default();
+                    }
+                    let kind = match name {
+                        "frankenphp" => OverrideKind::Frankenphp,
+                        "httpd" => OverrideKind::Apache,
+                        "openlitespeed" => OverrideKind::Openlitespeed,
+                        _ => return Vec::new(),
+                    };
+                    self.overrides.values().filter(|o| o.kind == kind).map(|o| o.child.id()).collect()
+                }
+            }
+        };
+        plan.iter()
+            .filter(|b| b.cached && b.name != "caddy" && b.name != "php" && b.name != "php-fpm")
+            .filter(|b| {
+                pids_of(b).into_iter().any(|pid| {
+                    platform
+                        .supervisor()
+                        .pid_exe(pid)
+                        .is_some_and(|exe| binaries::runs_off_pin(&exe, &bin_dir, &b.name, &b.version))
+                })
+            })
+            .cloned()
+            .collect()
+    }
+
     /// Stop the whole stack.
     /// Move every RUNNING service whose binary the launch just fetched onto those bytes
     /// (ledger #898) — the non-PHP half of what an update owes the stack (PHP pools are
     /// restarted per minor by the launch itself). `fetched` holds only items the launch
     /// fetched successfully, so each re-resolve below is a cache hit, never a download
-    /// under this lock.
+    /// under this lock — or that was already cached and [`Self::running_off_pin`] found a
+    /// survivor still running another version of.
     ///
     /// Why: services outlive the app, so after an update re-pins or moves nginx, an
     /// engine, Mailpit or an override server, the survivors keep the OLD bytes until a
@@ -2906,7 +3037,13 @@ impl ServiceManager {
             // An UNREADABLE poll (listening, no exchange in time) is no evidence of another
             // proxy: it leaves the foreign count where it was and feeds its own, slower one
             // (#811 — a busy machine's slow edge was announced as a proxy in front of it).
-            let unreadable = reading == proxy::WireReading::Unreadable;
+            // …unless OUR marker answers IPv6 loopback beside it: then a program holds the port's
+            // IPv4 side, which IS evidence, counted on the fast debounce like any other (#971).
+            let v4_taken = proxy::v4_taken_beside_our_edge(adminer::ADMINER_HOST, self.ports.https, reading).await;
+            let unreadable = reading == proxy::WireReading::Unreadable && !v4_taken;
+            // Refused on IPv4 beside our marker on IPv6: the edge serves, IPv4 loopback is turned
+            // away from it — its own sentence, on the fast debounce (#975).
+            let v4_refused = proxy::v4_refused_beside_our_edge(adminer::ADMINER_HOST, self.ports.https, reading).await;
             self.edge_wire_slow = wire_misses_after(self.edge_wire_slow, !unreadable);
             // Debounced (`EDGE_WIRE_MISS_POLLS`): the app's own reload and a launch still
             // adopting a boot-started edge each miss ONE poll, and naming a proxy that is
@@ -2931,12 +3068,22 @@ impl ServiceManager {
                          all rebuilds the edge.",
                         self.ports.https
                     )
+                } else if v4_taken {
+                    let supervisor = platform.supervisor();
+                    proxy::v4_holder_sentence(
+                        self.ports.https,
+                        supervisor.port_conflict_help(self.ports.https, false),
+                        supervisor.port_listeners_command(self.ports.https),
+                    )
+                } else if v4_refused {
+                    proxy::v4_refused_sentence(self.ports.https)
                 } else if wire == proxy::EdgeWire::NoAnswer {
                     format!(
                         "the edge process is running but nothing is answering port {} — no \
                          other app is holding it, so this is rexenv's own edge failing to \
-                         serve. Its log has the reason; Stop all then Start all rebuilds it.",
-                        self.ports.https
+                         serve. Its log is {}; Stop all then Start all rebuilds it.",
+                        self.ports.https,
+                        self.edge_log_path(platform)
                     )
                 } else {
                     let help = platform.supervisor().port_conflict_help(self.ports.https, false);
@@ -3122,6 +3269,28 @@ impl Drop for ServiceManager {
 /// lock), awaited by the caller AFTER dropping the lock — so a slow-starting
 /// service never parks the whole service manager (M4). Probes are pure port /
 /// socket checks and hold no reference to the manager.
+/// Every live pid that is OUR nginx: named `nginx` AND running the binary this stack spawned. The
+/// name alone matched Herd's or brew's nginx too, and a foreign worker respawning during the wait
+/// read as "reload applied" (#955 review follow-up, 7 Nov 2026). The command-line marker cannot
+/// identify a worker — macOS and Linux rewrite it to "nginx: worker process" — but the executable
+/// path survives the rewrite. Compared case-insensitively (Windows and APFS). An empty answer (no
+/// `pid_exe` on this platform, or nothing matching) makes the caller SKIP the generation wait rather
+/// than wait on pids that are not ours.
+fn our_nginx_pids(platform: &dyn Platform, nginx_bin: &std::path::Path) -> Vec<u32> {
+    let ours = nginx_bin.to_string_lossy();
+    platform
+        .supervisor()
+        .pids_named("nginx")
+        .into_iter()
+        .filter(|&pid| {
+            platform
+                .supervisor()
+                .pid_exe(pid)
+                .is_some_and(|exe| exe.to_string_lossy().eq_ignore_ascii_case(&ours))
+        })
+        .collect()
+}
+
 pub struct ReadyCheck {
     service: String,
     log: PathBuf,
@@ -3611,6 +3780,21 @@ mod tests {
         paths: TestPaths,
         edge: TestEdge,
         privileges: Box<dyn PrivilegeManager>,
+        supervisor: NoTables,
+    }
+    /// A supervisor with no socket tables and no owned processes: the port gate's trial bind is
+    /// the whole answer (the trait's defaults).
+    struct NoTables;
+    impl ProcessSupervisor for NoTables {
+        fn spawn(&self, _: &Path, _: &[String]) -> Result<std::process::Child> {
+            unimplemented!()
+        }
+        fn spawn_logged(&self, _: &Path, _: &[String], _: &Path) -> Result<std::process::Child> {
+            unimplemented!()
+        }
+        fn stop(&self, _: u32) -> Result<()> {
+            unimplemented!()
+        }
     }
     /// The trait's default port rule (below 1024 needs elevation, as on macOS).
     struct UnixPortRule;
@@ -3650,8 +3834,15 @@ mod tests {
     struct TestEdge {
         installed: bool,
         enabled: bool,
+        /// The supervisor's running edge process, if any. An installed edge has one by default
+        /// here, so `prepare_edge`'s port gate (a probe of the REAL machine's port) stays unasked
+        /// in tests that are not about it.
+        age: Option<Duration>,
     }
     impl EdgeSupervisor for TestEdge {
+        fn supervised_process_age(&self) -> Option<Duration> {
+            self.age
+        }
         fn is_installed(&self) -> bool {
             self.installed
         }
@@ -3703,7 +3894,7 @@ mod tests {
             self.privileges.as_ref()
         }
         fn supervisor(&self) -> &dyn ProcessSupervisor {
-            unimplemented!()
+            &self.supervisor
         }
         fn autostart(&self) -> &dyn AutostartManager {
             unimplemented!()
@@ -3728,6 +3919,8 @@ mod tests {
     struct TestSupervisor {
         master: Option<u32>,
         stopped: std::sync::Mutex<Vec<u32>>,
+        /// What `pid_exe` answers, per pid; an absent pid is an unreadable one.
+        exes: HashMap<u32, PathBuf>,
     }
     impl ProcessSupervisor for TestSupervisor {
         fn spawn(&self, _: &Path, _: &[String]) -> Result<std::process::Child> {
@@ -3742,6 +3935,9 @@ mod tests {
         }
         fn owned_master(&self, _port: u16, _marker: &str) -> Option<u32> {
             self.master
+        }
+        fn pid_exe(&self, pid: u32) -> Option<PathBuf> {
+            self.exes.get(&pid).cloned()
         }
     }
     struct OverrideTestPlatform {
@@ -3789,9 +3985,55 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         OverrideTestPlatform {
             paths: TestPaths(dir),
-            sup: TestSupervisor { master, stopped: std::sync::Mutex::new(Vec::new()) },
+            sup: TestSupervisor { master, stopped: std::sync::Mutex::new(Vec::new()), exes: HashMap::new() },
         }
     }
+    /// **The launch moves a survivor whose binary is not the pinned one even when nothing
+    /// was downloaded** (#984). Each running service is asked which bytes it executes: one
+    /// on another rexenv-cached version is named, one on the pin is not, one whose
+    /// executable cannot be read or lies outside rexenv's cache is left alone, and the edge
+    /// and PHP are never named here. Before 2 Dec 2026 the launch moved only what it had
+    /// just fetched, so a pre-cached FrankenPHP 1.13.6 left `apw` / `fpw` on 1.13.3.
+    #[test]
+    fn a_survivor_off_its_cached_pin_is_named_for_the_launch_move() {
+        use crate::core::downloads::PlannedBinary;
+        let mut plat = override_test_platform("offpin", None);
+        let bin = plat.paths.bin_dir().unwrap();
+        plat.sup.exes.insert(101, bin.join("frankenphp-1.13.3").join("frankenphp"));
+        plat.sup.exes.insert(102, bin.join("frankenphp-1.13.6").join("frankenphp"));
+        plat.sup.exes.insert(201, bin.join("mailpit-1.0.0").join("mailpit"));
+        plat.sup.exes.insert(301, PathBuf::from("/opt/homebrew/bin/nginx"));
+        let mut mgr = ServiceManager::default();
+        mgr.overrides.insert("a.rex".into(), OverrideBackend { kind: OverrideKind::Frankenphp, port: 8201, child: Proc::Adopted(101) });
+        mgr.overrides.insert("b.rex".into(), OverrideBackend { kind: OverrideKind::Frankenphp, port: 8200, child: Proc::Adopted(102) });
+        mgr.mailpit = Some(Proc::Adopted(201));
+        mgr.nginx = Some(Proc::Adopted(301));
+        let item = |name: &str, version: &str, cached: bool| PlannedBinary { name: name.into(), version: version.into(), cached };
+        let plan = vec![
+            item("frankenphp", "1.13.6", true),
+            item("mailpit", "1.0.0", true),
+            item("nginx", "1.29.0", true),
+            item("caddy", "2.11.9", true),
+            item("httpd", "2.4.66", true),
+        ];
+        let named: Vec<String> = mgr.running_off_pin(&plat, &plan).into_iter().map(|b| b.name).collect();
+        assert_eq!(named, ["frankenphp"], "only the FrankenPHP survivor on 1.13.3 is off its pin");
+
+        // Not cached at the pin: that is the fetch's job, never a restart that would download under the lock.
+        let uncached = vec![item("frankenphp", "1.13.6", false)];
+        assert!(mgr.running_off_pin(&plat, &uncached).is_empty());
+        // Every survivor on the pin: nothing to move.
+        plat.sup.exes.insert(101, bin.join("frankenphp-1.13.6").join("frankenphp"));
+        assert!(mgr.running_off_pin(&plat, &plan).is_empty());
+        // An unreadable executable is not evidence.
+        plat.sup.exes.remove(&101);
+        plat.sup.exes.remove(&102);
+        assert!(mgr.running_off_pin(&plat, &plan).is_empty());
+        mgr.overrides.clear();
+        mgr.mailpit = None;
+        mgr.nginx = None;
+    }
+
     /// A port that is actually free right now (bind :0, take the number).
     fn free_port() -> u16 {
         std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
@@ -3874,7 +4116,7 @@ mod tests {
         AdoptedTestPlatform {
             paths: TestPaths(dir),
             sup: ProbeSupervisor { ours },
-            edge: TestEdge { installed: false, enabled: false },
+            edge: TestEdge { installed: false, enabled: false, age: None },
         }
     }
 
@@ -3961,9 +4203,98 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         EdgeTestPlatform {
             paths: TestPaths(dir),
-            edge: TestEdge { installed, enabled },
+            edge: TestEdge { installed, enabled, age: installed.then(|| Duration::from_secs(60)) },
             privileges: Box::new(UnixPortRule),
+            supervisor: NoTables,
         }
+    }
+
+    /// Ledger #970 — an INSTALLED edge daemon is not a reason to skip the port gate. With no
+    /// supervised edge process and no live admin socket, a holder of the HTTPS port is somebody
+    /// else's: the start is refused with the port's own error, before any password prompt. While
+    /// the supervisor runs an edge, the holder may be that (wedged) edge and the reinstall stands.
+    #[test]
+    fn prepare_edge_gates_the_port_under_an_installed_daemon_that_runs_no_edge() {
+        let holder = std::net::TcpListener::bind("127.0.0.1:0").expect("a held port");
+        let https = holder.local_addr().unwrap().port();
+        let prepare = |name: &str, age: Option<Duration>| {
+            let mut platform = edge_test_platform(name, true, true);
+            platform.edge.age = age;
+            let mut mgr = ServiceManager::with_ports(Ports { https, ..Ports::default() });
+            mgr.set_bins_for_tests(PathBuf::from("/nonexistent/caddy"));
+            mgr.prepare_edge(&platform, PathBuf::from("/nonexistent/Caddyfile"))
+        };
+        let err = match prepare("gate-held", None) {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("a foreign holder under an installed, not-running daemon must refuse the start"),
+        };
+        assert!(err.contains(&format!("port {https}/tcp (needed by Caddy (HTTPS)) is already in use")), "{err}");
+        assert!(
+            prepare("gate-supervised", Some(Duration::from_secs(5))).expect("prepare_edge").is_some(),
+            "a supervised edge may be the holder — its supervisor replaces it"
+        );
+        drop(holder);
+        assert!(prepare("gate-free", None).expect("prepare_edge").is_some(), "a free port is a start plan");
+    }
+
+    /// Ledger #978 — the wire gate's refusal marks the edge blocked at once, once, and writes the
+    /// health line; a Stopped handle and an already-blocked edge are left alone; an unreadable
+    /// probe never reaches it.
+    #[test]
+    fn a_refused_wire_gate_blocks_the_edge_row_at_once() {
+        let platform = edge_test_platform("block-now", true, true);
+        let log = platform.paths().log_dir().unwrap().join("health.log");
+        let _ = std::fs::remove_file(&log);
+        let lines = || std::fs::read_to_string(&log).unwrap_or_default().lines().count();
+        let mut mgr = ServiceManager::with_ports(Ports::default());
+        mgr.block_edge_now(&platform, "x");
+        assert!(!mgr.edge_blocked() && lines() == 0, "no edge handle: nothing to mark");
+        mgr.set_edge_daemon();
+        mgr.block_edge_now(&platform, "the gate's sentence");
+        assert!(mgr.edge_blocked(), "blocked in the same breath as the error");
+        assert!(wire_blocked_after(mgr.edge_wire_misses), "the watchdog's count agrees, so its next poll adds no second event");
+        let text = std::fs::read_to_string(&log).expect("the health log");
+        assert!(text.contains("[edge-blocked] Caddy: the gate's sentence"), "{text}");
+        mgr.block_edge_now(&platform, "again");
+        assert_eq!(lines(), 1, "one event per transition");
+        let cmd = include_str!("../commands/services.rs");
+        let gate = &cmd[cmd.find("async fn verify_edge_wire(").expect("the gate")..];
+        let gate = &gate[..gate.find("\n}\n").expect("its end")];
+        assert_eq!(gate.matches("edge_not_serving(state, ").count(), 4, "holder on IPv4, refused IPv4, no answer, answered not ours");
+        let slow = gate.find("WireReading::Unreadable {").expect("the slow branch");
+        let slow = &gate[slow..slow + gate[slow..].find("\n    }\n").expect("its end")];
+        assert!(!slow.contains("edge_not_serving("), "a slow probe is the watchdog's to judge:\n{slow}");
+    }
+
+    /// Ledger #974 — a message names the file THIS edge writes: the supervisor's for a supervised
+    /// edge (also when the handle lags as Stopped over an installed daemon), the child's otherwise.
+    #[test]
+    fn the_edge_log_named_is_the_one_this_edge_writes() {
+        let installed = edge_test_platform("edge-log-installed", true, true);
+        let bare = edge_test_platform("edge-log-bare", false, false);
+        let logs = |p: &EdgeTestPlatform| p.paths().log_dir().expect("a log dir");
+        let supervised = |p: &EdgeTestPlatform| p.edge().start_log_path(&logs(p)).display().to_string();
+        let child = |p: &EdgeTestPlatform| logs(p).join(proxy::EDGE_CHILD_LOG).display().to_string();
+        assert_ne!(supervised(&installed), child(&installed), "fixture: two different files");
+
+        let mut mgr = ServiceManager::with_ports(Ports::default());
+        assert_eq!(mgr.edge_log_path(&installed), supervised(&installed), "Stopped handle, installed daemon: the supervisor's log");
+        assert_eq!(mgr.edge_log_path(&bare), child(&bare), "nothing installed: the child's log");
+        mgr.set_edge_daemon();
+        assert_eq!(mgr.edge_log_path(&bare), supervised(&bare), "a Daemon handle: the supervisor's log");
+        let spawned = std::process::Command::new(std::env::current_exe().unwrap()).arg("--list").stdout(std::process::Stdio::null()).spawn().expect("a child");
+        mgr.set_edge_child(spawned);
+        assert_eq!(mgr.edge_log_path(&installed), child(&installed), "a Child handle: the child's log, daemon installed or not");
+
+        // Both doors that send someone to the edge's log ask this, and neither names a UI tab.
+        let cmd = include_str!("../commands/services.rs");
+        let gate = &cmd[cmd.find("async fn verify_edge_wire(").expect("verify_edge_wire")..];
+        let gate = &gate[..gate.find("\n}\n").expect("its end")];
+        assert!(gate.contains("edge_log_path("), "Start all's no-answer sentence names the edge's real log");
+        assert!(!gate.contains("Caddy → Logs"), "the Logs tab shows only the child edge's file");
+        let own = include_str!("service_manager.rs");
+        let watchdog = &own[own.find("the edge process is running but nothing is answering port").expect("the watchdog sentence")..];
+        assert!(watchdog[..400].contains("self.edge_log_path(platform)"), "the watchdog names it too");
     }
 
     /// Ledger #790 — Stop all asks the FACT (daemon installed + enabled), not only the handle.
@@ -4016,7 +4347,7 @@ mod tests {
         let src = include_str!("service_manager.rs");
         let f = &src[src.find("    pub fn prepare_edge(").expect("prepare_edge")..];
         let f = &f[..f.find("\n    }\n").expect("its end")];
-        let branch = f.find("if platform.edge().is_installed() {\n            proxy::guard_live_edge(platform)?;\n        } else {")
+        let branch = f.find("if platform.edge().is_installed() {\n            proxy::guard_live_edge(platform)?;\n")
             .expect("the daemon branch guards and does not stop");
         let stop = f.find("proxy::recover_stale_edge(").expect("the no-daemon branch still clears a leftover");
         assert!(stop > branch, "the admin stop must sit inside the no-daemon branch");

@@ -98,7 +98,9 @@ the shipped UI toward one.
   state and its consequence, never a cause it cannot see: the health log's hosts are "recently
   served", because nginx logs a request only when it ends.
 - **A feature this Mac's macOS cannot run is listed, disabled, with the reason — never
-  simply missing.** On macOS 13 there is no PostgreSQL and no PHP 8.0 (`docs/PLAN-macos-13-floor.md`
+  simply missing.** The rule was written for macOS 13, which had no PostgreSQL and no PHP 8.0
+  until rexenv built both itself (PHP 8.0 on 24 Oct 2026, PostgreSQL on 16 Nov 2026 — no tier
+  refuses anything today, and the rule is what the next refusal inherits; `docs/PLAN-macos-13-floor.md`
   §6.3): the Databases page keeps a muted row, the Settings PHP list keeps the row with its
   Install button disabled, New Site's engine note says it — all from ONE sentence Rust builds
   (`needs_newer_os`: "Needs macOS 14 or later — this Mac runs macOS 13.7."), because a page with
@@ -152,6 +154,27 @@ the shipped UI toward one.
   agent view carries `stopped`, and the CLI's `stop` output says every time that
   this is not `rex stop`, because the two are one argument apart and the mistake
   is otherwise silent.
+- **A control that needs rexenv's services says "Start &" — and then does both.**
+  *(Amends the rule below, 14 Nov 2026.)* With the services off, Open in browser and
+  Magic Login are no longer disabled with "Start all first": the site page's buttons
+  read **Start & open** / **Start & Magic Login**, the row's icons say it in their
+  tooltip, and the click starts the services, waits until THAT site answers, and only
+  then opens (`useServeFirst`, ledger #969). The owner's report: people press Magic
+  Login without pressing Start all, and got an error toast and a browser on "can't
+  connect" — the site page's button had never been gated at all, while the row's was a
+  dead icon. What still holds from the rule below: **nothing opens a URL nothing
+  serves** — a failed start (a busy port, a cancelled password prompt) shows Start
+  all's own error and opens nothing. Two limits: the start is always SAID before the
+  click (seven services, and on macOS possibly a password prompt, are not a side
+  effect of "Magic Login"), and **a site the user stopped is never started by it** —
+  there Magic Login is off and says why. The pill says **Services off**, not
+  "Stopped": beside "Stopped by you" the bare word read as the same thing.
+- **One lifecycle slot, four states.** The row menu's and the site page's first item
+  is: services on + site on → *Stop site*; services on + stopped by you → *Start
+  site*; services off + site on → *Start services*; services off + stopped by you →
+  *Start site and services*. It was Stop site / Start site in every state: under a
+  row that read "Stopped", "Stop site" offered to stop what was not running, and
+  "Start site" with the services off recorded the switch and served nothing.
 - **A link the stack is not serving is not offered.** The row's and the site page's
   "Open in browser" are disabled while nothing answers the site's URL, with the why
   ("Nothing is serving https://x.rex — Start all first"): on the clean VM (18 Sep 2026)
@@ -170,12 +193,92 @@ the shipped UI toward one.
   "Laravel 3" directly above an empty list, and the page then argues with itself
   about how many sites the user has. The list's own empty state offers "Show all
   sites" as a BUTTON — advice to go and clear a filter is not a way out.
-- **A default view is chosen once, not re-chosen by a poll.** Sites opens on
-  Running when anything is running (else All), decided on the first load that has
-  both facts in hand — an unanswered serving poll means "not asked yet", not
-  "nothing is running". Re-deciding on the 2s refetch would move the user's tab
-  the moment they stopped their last running site, which is now something they do
-  from this very list.
+- **A default view is never re-chosen by a poll.** Sites opens on **All**, and only
+  a tab the user clicks changes it (owner, 11 Sep 2026 — every site visible on
+  arrival). It opened on Running for a while, decided once on the first load that
+  had both facts in hand; this paragraph went on saying so for two months after
+  the code changed (corrected 14 Nov 2026). The half that still holds: a view must
+  not be re-decided on the 2s refetch, which would move the user's tab the moment
+  they stopped their last running site — something they do from this very list.
+- **One site is one step from any other, and the tab comes along.** The site page's
+  `Sites / [W] name ▾` lists every site, searchable; choosing one keeps the tab
+  (Database → Database). It replaced a lone "‹ All sites" link (owner, 14 Nov 2026):
+  site to site was back → find the row among 25 → click, with the tab lost on the
+  way. Two rules ride on it. **The list is never capped** — it scrolls; a list that
+  looks complete is how someone concludes a site is gone. And **a site page renders
+  only a tab that site offers**: keeping the tab can name one the target lacks
+  (WordPress on a Laravel site), and the page — not the switcher — answers that with
+  Overview, so a typed URL gets the same answer (ledger #959, #960). Its search
+  matches what the Sites filter matches (name, domain, extra domains): two boxes
+  that disagree about whether a site exists is the plugin filter's defect again.
+- **One home per action on the site page: the header acts, the tabs navigate, a
+  card shows facts.** The header is Open in browser · the editor · Magic Login · `⋯`
+  (Stop/Start site, Duplicate, Delete). Counted on 14 Nov 2026 (owner: "what is on
+  the page many times, remove"): of the six Quick-links tiles, five repeated
+  something on the same screen — browser and Magic Login (the header), Database and
+  Terminal (the tab bar), Open folder (the path row's icon) — and the sixth, the
+  editor, existed nowhere else; PHP version and web server were each a large value
+  beside a select showing that value. The card is gone, the editor is a header
+  button, each select is the value. What had to survive the tiles: the browser's
+  NAME on the button when its icon cannot be read (`OpenInBrowserLabel` — the tile
+  used to spell it), and the editor's name (its button IS the name). What moved in:
+  Duplicate and Delete, which could be reached only from the Sites list, share ONE
+  flow with it (`useSiteActions` — a connected site is reverted before it is
+  deleted, on both screens). What stayed out of `⋯` on purpose: Rename (its home on
+  this page is Settings → Site name) and Open folder (the path row). "Site info"
+  left Settings for Overview: it held nothing to set. `wk-checks/siteactions.js`
+  COUNTS the controls, so a tile that comes back is red (ledger #963).
+- **A Sites row is quiet when the site is fine, and always offers the three things
+  people open a site for.** Status is a dot for every row; the WORDS appear only
+  where they say something — "Stopped by you", "Stopped" (the stack), "Setting up",
+  "setup incomplete". The lock is drawn only for a site that is NOT secured; PHP and
+  server are one muted text; a chip is kept for a state that asks something of the
+  user (`DB imported`, a scratch site's TTL, `source moved`) while a settled fact is
+  muted text (`· external`) or lives on the site page (`DB connected`). **What it
+  replaced** (owner, 14 Nov 2026 — "what is on the page many times, remove; what is
+  needed most, straight from the list"): every row drew a lock and a "Running" pill
+  — 50 marks on 25 healthy sites, among which the one stopped site did not stand
+  out — and the row's quick actions were `opacity-0` until hover and out of layout
+  below `lg`, so a narrow window offered a site nothing but `⋮`, with Magic Login
+  not on the row at all. Now **Open in browser · Magic Login · the editor** are
+  visible at every width with no hover, each under the rules above (a link nothing
+  serves is not offered; a stopped-by-you site still opens its stopped page; a
+  sign-in to a site that is not answering is not offered). Everything else is ONE
+  menu with two ways in — `⋮` and a right-click — so the two cannot list different
+  things; it also reaches the site page's tabs. The Magic Login slot is held on a
+  non-WordPress row so the columns line up (ledger #964).
+- **The number on a filter tab is what clicking it shows — and "All" needs none.**
+  The Sites subtitle is where the totals are said; the "All" tabs repeated it (the
+  owner's screenshot had "25" on screen five times). A type the user has no site of
+  is not a tab, and with one type there is no type filter. The bulk start/stop menu
+  is `⋯`: it read "All sites ▾" beside the "All" tab, in the words of the site
+  page's link back to the list.
+- **The list's view outlives a visit to a site** — filter, type, search, sort and
+  scroll. It was route state and reset on every return: filter to "lms", open one,
+  come back to all 25 at the top. In memory only, so a new launch still opens on All
+  (ledger #965).
+- **A pin is a promise, so it is only offered where it can be kept — and a section
+  nobody has used does not render.** Pinned sites lead the switcher and the Sites list
+  (in their own group, under EVERY sort — a sort that buried a pin would unsay it) and
+  sit under "Sites" in the sidebar, one click from any screen. With nothing pinned,
+  none of the three draws a heading or an empty group. The sidebar shows five and
+  SAYS how many it left out ("…and 2 more pinned"), linking to the list whose Pinned
+  group holds them all — a truncated list that looks complete is how someone concludes
+  a site is gone. **A scratch site is never offered a pin**: rexenv removes it when
+  it expires, pinned or not, so the pin would be a promise in the sidebar that
+  vanishes overnight; and pinning must not quietly adopt it — adoption is Keep, on
+  purpose. Core refuses it too, with the sentence that says where Keep is. A site is
+  in ONE group: pinned sites are not also "Recent" (ledger #966, #968).
+- **A shortcut answers one modifier, names the one it answers, and leaves the shell
+  its keys.** Mod+K opens the site switcher from every route: ⌘K on macOS, Ctrl+K on
+  Windows and Linux, the label from `PlatformWords` — a "⌘" typed into TSX names a
+  key a Windows keyboard does not have. It is NOT taken inside a terminal (Ctrl+K is
+  readline's, ⌘K clears every macOS terminal), over an open dialog (a modal asks a
+  question), or with Shift/Alt. Over the web UI the words are the server's OS and the
+  keyboard is the visitor's, so there it answers both and says both. **Every modal
+  carries `role="dialog"`** — the shortcut finds an open one by it, and its first
+  check opened the switcher over the New site dialog because four hand-rolled modals
+  had none (ledger #961, #962).
 - **A chosen-one-of-N control shows its choice the way the New-site type cards do:**
   `border-brand` (+ `shadow-glow-primary`) on the chosen card with a filled
   `CheckCircle2` and a `text-brand-tint` label; a segmented pill (`bg-brand-tint-bg
@@ -516,9 +619,9 @@ the shipped UI toward one.
   the tile says "Open in Chrome" only when a browser is actually resolved.
 - **One icon per kind of hand-off, on every surface.** EVERY control that opens a
   URL in the browser wears `PreferredBrowserIcon` (`components/ui/open-in.tsx`) —
-  the site header and quick tile, the Sites row, a network sub-site's Visit, the
+  the site header, the Sites row, a network sub-site's Visit, the
   tunnel's public URL, Open Mailpit, Adminer's Open in browser, Change domain's Open
-  site — and EVERY magic login wears `WordPressIcon`: the header and tile, a
+  site — and EVERY magic login wears `WordPressIcon`: the header, a
   sub-site's Magic Login, One-click admin login, and a user's Log in. Until 13 Sep
   2026 the header showed the browser while the Network tab, Tunnels, Mailpit and
   Adminer showed a generic arrow or globe and three logins a door; the owner asked
@@ -527,17 +630,19 @@ the shipped UI toward one.
   log's Open file opens the default app, not a browser. Guarded by
   `open_in_browser_and_magic_login_wear_one_icon_everywhere`.
 - **A chevron appears only when there is something to choose between.**
-  `SplitButton`/`QuickTile` drop the chevron entirely when the menu is empty
+  `SplitButton` drops the chevron entirely when the menu is empty
   (`useBrowserMenu`/`useEditorMenu` return undefined below two apps) — a control
   that opens a one-item menu can't change anything, and the seam it adds reads as
   a promise the machine can't keep. The terminal chevron (`useTerminalMenu`) is
   the exception that states the rule: its menu is not "the same action, elsewhere"
   but a DIFFERENT destination — the plain click opens rexenv's built-in Terminal
   tab, the menu opens the folder in the user's own terminal app — so one entry is
-  already a choice, and it shows. The two halves are SIBLING buttons: a nested
+  already a choice, and it shows (a plugin/theme row's terminal button, and the
+  Terminal tab's own toolbar; the site's Quick-links tile that also carried it
+  went on 14 Nov 2026). The two halves are SIBLING buttons: a nested
   `<button>` is invalid HTML and WKWebView drops the inner click. **Every chevron
   carries a visible SEAM** — the divider is the affordance, not decoration: the
-  quick-link tiles shipped without one and read as a single wide button with an
+  quick-link tiles (removed 14 Nov 2026) shipped without one and read as a single wide button with an
   arrow glued to it, so "what happens if I click there" had no answer (reported
   11 Aug). Bordered variants collapse their facing borders into the seam;
   `primary` draws no border at all and needs its own divider. `openin.js` asserts

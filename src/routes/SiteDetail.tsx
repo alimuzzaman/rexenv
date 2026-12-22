@@ -7,20 +7,19 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
-  ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Code,
   Copy,
-  Database,
   FolderOpen,
   LayoutGrid,
   Loader2,
   Lock,
   LockOpen,
+  MoreHorizontal,
+  Pin,
+  PinOff,
   Play,
   Square,
-  TerminalSquare,
   Trash2,
 } from "lucide-react";
 import { TopBar } from "@/components/shell/TopBar";
@@ -30,10 +29,10 @@ import { WordPressIcon } from "@/components/common/WordPressIcon";
 import { openSiteInEditor, usePreferredEditor } from "@/lib/useEditor";
 import { usePreferredBrowser } from "@/lib/useBrowser";
 import { AppIcon } from "@/components/ui/app-icon";
-import { PreferredBrowserIcon } from "@/components/ui/open-in";
-import { Menu } from "@/components/ui/menu";
+import { OpenInBrowserLabel, PreferredBrowserIcon } from "@/components/ui/open-in";
+import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { SplitButton } from "@/components/ui/split-button";
-import { BROWSER_MENU_WIDTH, useBrowserMenu, useEditorMenu, useTerminalMenu } from "@/components/ui/open-in";
+import { BROWSER_MENU_WIDTH, useBrowserMenu, useEditorMenu } from "@/components/ui/open-in";
 import { StatusPill } from "@/components/common/StatusPill";
 import { useSiteEnabled } from "@/lib/useSiteEnabled";
 import { StartStopToggle } from "@/components/common/StartStopToggle";
@@ -48,10 +47,13 @@ import { CoreFilesBanner } from "@/components/wordpress/CoreFilesBanner";
 import { WorktreeOfLine } from "@/components/sites/WorktreeOfLine";
 import { SiteAgentActivity } from "@/components/mcp/SiteAgentActivity";
 import { SiteRepoTab } from "@/components/sites/SiteRepoTab";
+import { useSiteActions } from "@/components/sites/useSiteActions";
+import { SiteBreadcrumb, resolveSiteTab, type SiteTabKey } from "@/components/sites/SiteSwitcher";
 import { ResolverConsentFor } from "@/routes/Import";
-import { siteTypeMeta } from "@/lib/siteType";
+import { isScratch, siteTypeMeta } from "@/lib/siteType";
+import { SITE_SHORTLIST_KEY, usePinSite, useSiteShortlist } from "@/lib/useSiteShortlist";
 import { cn, TECH_INPUT } from "@/lib/utils";
-import { eolNote, eolTag } from "@/lib/php";
+import { eolNote, eolTag, gapTag } from "@/lib/php";
 import {
   addSiteDomain,
   changeSiteDomain,
@@ -61,6 +63,7 @@ import {
   listSiteEnv,
   listSites,
   logTargets,
+  markSiteOpened,
   moveSiteDocroot,
   offeredWebServers,
   openExternal,
@@ -81,46 +84,19 @@ import {
   siteCertInfo,
   tailLog,
   tldPolicy,
-  wpAdminLoginUrl,
   wpInfo,
   type TerminalAsset,
 } from "@/lib/ipc";
 import { toast } from "@/lib/toast";
-import { useSiteUrl } from "@/lib/siteUrl";
+import { magicLoginUrl, openWpAdmin } from "@/lib/wpAdmin";
+import { useStackUp, useServeFirst } from "@/lib/useServeFirst";
+import { useEdgeHttpsPort, useSiteUrl } from "@/lib/siteUrl";
 import type { DomainChange, EnvVar, Site, WebServer } from "@/types";
 
 /** One-click "Open admin": open a magic auto-login link for the site's primary
  *  administrator (lands on /wp-admin/). If the link can't be issued — services
  *  stopped, no admin user, tools missing — say so and fall back to the plain
  *  WordPress login page. */
-async function openWpAdmin(site: Pick<Site, "id" | "domain">, url: string) {
-  await openExternal(await magicLoginUrl(site, url));
-}
-
-/** The url "Magic Login" should open, minted per click (the token is one-time,
- *  so it can't be computed ahead and parked in a menu). Shared with the chevron
- *  beside the button so BOTH paths get the same fallback — the failure the
- *  fallback covers (services stopped, no admin user, tools missing) doesn't
- *  care which browser the user picked. */
-async function magicLoginUrl(site: Pick<Site, "id" | "domain">, url: string): Promise<string> {
-  try {
-    return await wpAdminLoginUrl(site.id);
-  } catch (e) {
-    toast.error(`Auto-login unavailable — opening the WordPress login page instead.\n${String(e)}`);
-    return `${url}/wp-admin/`;
-  }
-}
-
-/** Web servers with real backends — labels only; the switch is refused in core where a
- *  server does not ship (OpenLiteSpeed on Windows). */
-/** `name` heads the Web server card AND is the select's option; `label` names the
- *  server in the switch confirm, which has room; `note` is said under the select.
- *  A native select is as wide as its LONGEST option, and the card is a third of the
- *  row: the long label pushed the select out of the card (OpenLiteSpeed, 16 Oct
- *  2026), and `max-w-full` on the select did not hold in a user's WKWebView — the
- *  select ran under the SSL card on an Nginx site (issue #8, 27 Oct 2026). So no
- *  option is long; the width never depends on the engine shrinking a select
- *  (ledger #924). */
 const SERVERS: { value: WebServer; name: string; label: string; note?: string }[] = [
   { value: "nginx", name: "Nginx", label: "Nginx" },
   { value: "frankenphp", name: "FrankenPHP", label: "FrankenPHP" },
@@ -136,7 +112,7 @@ const SERVERS: { value: WebServer; name: string; label: string; note?: string }[
 const SELECT_CLS =
   "h-[30px] rounded border border-rex-border bg-rex-surface-2 px-2 font-mono text-[0.75rem] text-rex-text outline-none transition-colors focus:border-brand disabled:opacity-50";
 
-type TabKey = "overview" | "wordpress" | "repository" | "database" | "live" | "logs" | "terminal" | "settings";
+type TabKey = SiteTabKey;
 
 export function SiteDetail() {
   const { id, tab } = useParams<{ id: string; tab?: TabKey }>();
@@ -161,6 +137,25 @@ export function SiteDetail() {
   });
 
   const toggle = useSiteEnabled();
+  // Record that this site's page was opened — it orders "Recent" in the switcher,
+  // the sidebar and the tray. Fire-and-forget: the page never waits on it, and a
+  // failure costs an ordering, not the page. Keyed on the id alone, so moving
+  // between this site's tabs is one open, not seven.
+  useEffect(() => {
+    if (!id) return;
+    void markSiteOpened(id)
+      .then(() => qc.invalidateQueries({ queryKey: SITE_SHORTLIST_KEY }))
+      .catch(() => {});
+  }, [id, qc]);
+  const shortlist = useSiteShortlist();
+  const pin = usePinSite();
+  // Duplicate and Delete from the site's own page (they were reachable only from
+  // the Sites list). A started duplicate is shown by the list, which adopts the
+  // job; a deleted site has no page to stay on.
+  const actions = useSiteActions({
+    onDuplicateStarted: () => navigate("/sites"),
+    onDeleted: () => navigate("/sites"),
+  });
 
   // Displayed status is this site's live *serving* state, not sites.status — serving
   // only when the edge is up AND its own upstream (php-fpm pool or FrankenPHP backend)
@@ -264,7 +259,9 @@ export function SiteDetail() {
   // read as not-WordPress, hiding the tab on a site nothing had disproved.
   const isWordpress = wp ? wp.isWordpress : site.type === "wordpress";
   const isServing = servingNow === true;
-  const active: TabKey = tab ?? "overview";
+  // The tab the URL asks for, answered by what THIS site offers — the switcher
+  // keeps the tab across sites, so the URL can name one this site does not have.
+  const active: TabKey = resolveSiteTab(tab, { isWordpress, hasRepo: repoInfo?.present });
   const tabs: { key: TabKey; label: string; show: boolean }[] = [
     { key: "overview", label: "Overview", show: true },
     { key: "wordpress", label: "WordPress", show: isWordpress },
@@ -287,10 +284,10 @@ export function SiteDetail() {
   // tell exists to stop, and the current version may itself be the dead one.
   const options = versions
     .filter((v) => v.installed)
-    .map((v) => ({ minor: v.minor, eolSince: v.eolSince }));
+    .map((v) => ({ minor: v.minor, eolSince: v.eolSince, extensionGap: v.extensionGap }));
   if (!options.some((o) => o.minor === site.phpVersion)) {
     const row = versions.find((v) => v.minor === site.phpVersion);
-    options.unshift({ minor: site.phpVersion, eolSince: row?.eolSince ?? null });
+    options.unshift({ minor: site.phpVersion, eolSince: row?.eolSince ?? null, extensionGap: row?.extensionGap ?? null });
   }
 
   return (
@@ -299,7 +296,13 @@ export function SiteDetail() {
         site={site}
         isWordpress={isWordpress}
         status={isServing ? "running" : "stopped"}
-        onBack={() => navigate("/sites")}
+        tab={active}
+        onDuplicate={() => actions.duplicate(site)}
+        onDelete={() => actions.remove(site)}
+        pinned={shortlist.pinned.includes(site.id)}
+        // A scratch site is not offered the pin: the reaper removes it when it
+        // expires, pinned or not (core refuses it too — `site_shortlist::set_pinned`).
+        onPin={isScratch(site) ? undefined : (pinned) => pin.mutate({ site, pinned })}
         togglePending={toggle.isPending}
         onToggleEnabled={
           site.provisioned ? (enabled) => toggle.mutate({ site, enabled }) : undefined
@@ -316,6 +319,8 @@ export function SiteDetail() {
               return (
                 <button
                   key={t.key}
+                  data-site-tab={t.key}
+                  data-active={isActive ? "" : undefined}
                   onClick={() => navigate(`/sites/${site.id}/${t.key}`)}
                   className={cn(
                     "-mb-px border-b-2 px-3.5 py-2.5 text-[0.84375rem] font-medium transition-colors",
@@ -349,7 +354,9 @@ export function SiteDetail() {
             active === "terminal" ? "h-full" : active === "database" ? "min-h-full" : ""
           }`}
         >
-          {active === "repository" && <SiteRepoTab site={site} />}
+          {/* Held until the filesystem has answered: `resolveSiteTab` keeps
+              "repository" while that is unknown, and the body waits with it. */}
+          {active === "repository" && repoInfo?.present && <SiteRepoTab site={site} />}
           {active === "overview" && (
             <Overview
               site={site}
@@ -380,10 +387,6 @@ export function SiteDetail() {
                 });
                 if (ok) switchServer.mutate(srv);
               }}
-              // THIS site's database, like every other tile here — the engines
-              // screen is a different question and lives in the sidebar.
-              onDatabase={() => navigate(`/sites/${site.id}/database`)}
-              onTerminal={() => navigate(`/sites/${site.id}/terminal`)}
               onViewLogs={() => navigate(`/sites/${site.id}/logs`)}
             />
           )}
@@ -400,6 +403,7 @@ export function SiteDetail() {
           {active === "settings" && <SettingsTab site={site} />}
         </div>
       </div>
+      {actions.dialogs}
     </>
   );
 }
@@ -408,48 +412,70 @@ function SiteHeader({
   site,
   isWordpress,
   status,
-  onBack,
+  tab,
   onToggleEnabled,
+  onDuplicate,
+  onDelete,
+  pinned,
+  onPin,
   togglePending,
 }: {
   site: Site;
   isWordpress: boolean;
   status: Site["status"];
-  onBack: () => void;
+  /** The tab on screen — the switcher carries it to the next site. */
+  tab: TabKey;
   /** Start or stop THIS site (v44) — absent while its setup is unfinished,
    *  which is Retry's job, not this button's. */
   onToggleEnabled?: (enabled: boolean) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  pinned: boolean;
+  /** Pin or unpin — absent for a scratch site. */
+  onPin?: (pinned: boolean) => void;
   togglePending?: boolean;
 }) {
   const t = siteTypeMeta(site.type);
   const words = usePlatformWords();
   const siteUrlOf = useSiteUrl();
   const url = siteUrlOf(site.domain);
+  const edgePort = useEdgeHttpsPort();
+  const browser = usePreferredBrowser();
+  const editor = usePreferredEditor();
+  const editorMenu = useEditorMenu(site.path);
   // The button wears the icon of the browser the click will ACTUALLY use —
   // `PreferredBrowserIcon`, the one component every open-in-browser control shares.
   const browserMenu = useBrowserMenu(url);
   const adminMenu = useBrowserMenu(() => magicLoginUrl(site, url));
   const [adminBusy, setAdminBusy] = useState(false);
+  // Nothing serves this site and the user did not stop it: rexenv's services
+  // are what is missing, and the two buttons become "Start & …" — the same rule
+  // as the Sites row (`useServeFirst`).
+  const serve = useServeFirst();
+  const stoppedByUser = site.enabled === false;
+  const needsStack = site.provisioned && status !== "running" && !stoppedByUser;
+  const startingThis = serve.startingId === site.id;
+  const stackUp = useStackUp();
   const onOpenAdmin = async () => {
     setAdminBusy(true);
     try {
+      // Sign in only once the site answers: a failed start opens nothing.
+      if (needsStack && !(await serve.ensure(site))) return;
       await openWpAdmin(site, url);
     } finally {
       setAdminBusy(false);
     }
+  };
+  const onOpenSite = async () => {
+    if (needsStack && !(await serve.ensure(site))) return;
+    await openExternal(url).catch(toastBackendError);
   };
   return (
     <div
       onMouseDown={onTitleBarMouseDown}
       className="drag-region flex-none border-b border-rex-border-subtle px-[22px] pt-[18px]"
     >
-      <button
-        onClick={onBack}
-        className="mb-[13px] inline-flex items-center gap-1.5 text-[0.75rem] text-rex-text-muted transition-colors hover:text-rex-text-bright"
-      >
-        <ChevronLeft className="h-[13px] w-[13px]" strokeWidth={2} />
-        All sites
-      </button>
+      <SiteBreadcrumb site={site} tab={tab} />
       {/* The row WRAPS: the title block asks for 18rem, and when it and the actions cannot
           share a line the actions go to the line below. Truncating alone was not enough —
           on the Dell (~945 px) it left `smoke1w` one letter, "S" (27 Oct 2026). */}
@@ -476,84 +502,199 @@ function SiteHeader({
               </span>
               <span data-status-pill className="flex-none">
                 <StatusPill
-                  status={status}
-                  label={site.enabled === false ? "Stopped by you" : undefined}
+                  status={startingThis ? "starting" : status}
+                  label={
+                    startingThis
+                      ? "Starting…"
+                      : stoppedByUser
+                        ? "Stopped by you"
+                        : needsStack
+                          ? "Services off"
+                          : undefined
+                  }
                 />
               </span>
             </div>
             <div className="mt-1 flex items-center gap-2 font-mono text-[0.78125rem] text-rex-text-muted">
               <span
+                data-site-domain
                 className="truncate"
                 title={`Typing it into ${words.searchingBrowsers}? Add a slash — ${site.domain}/ — or they search for it instead.`}
               >
                 {site.domain}
               </span>
-              <span className="flex-none text-[0.6875rem] text-rex-text-muted">· :443</span>
+              <CopyButton value={site.domain} />
+              {/* The port is said only when it is not the one every https URL
+                  implies: `· :443` was the same four characters on every site. */}
+              {edgePort !== 443 && (
+                <span className="flex-none text-[0.6875rem] text-rex-text-muted">· :{edgePort}</span>
+              )}
             </div>
             <WorktreeOfLine siteId={site.id} />
           </div>
         </div>
         <div data-site-actions className="flex flex-none items-center gap-[9px]">
-          {onToggleEnabled && (
-            /* Deliberately NOT a primary button: stopping a site is a normal,
-               reversible thing to do to one site, and the loud button on this
-               page belongs to the action people came for. The label says
-               "site" so it can never read as the footer's Stop all. */
-            <Button
-              variant="ghost"
-              disabled={togglePending}
-              title={
-                site.enabled === false
-                  ? "Serve this site again"
-                  : "Stop serving this site — your other sites and rexenv's services keep running"
-              }
-              onClick={() => onToggleEnabled(site.enabled === false)}
-            >
-              {site.enabled === false ? (
-                <Play className="h-[15px] w-[15px]" strokeWidth={1.8} />
-              ) : (
-                <Square className="h-[15px] w-[15px]" strokeWidth={1.8} />
-              )}
-              {togglePending
-                ? site.enabled === false
-                  ? "Starting…"
-                  : "Stopping…"
-                : site.enabled === false
-                  ? "Start site"
-                  : "Stop site"}
-            </Button>
-          )}
-          {/* Same rule as the list row: nothing answers a URL the stack is not
-              serving, so the button is disabled with the why — unless the user
-              stopped THIS site, whose URL shows rexenv's own stopped page. */}
+          {/* Same rule as the list row. Nothing answers a URL the stack is not
+              serving — so with rexenv's services off the button SAYS it starts
+              them ("Start & open") and opens only once the site answers. It was
+              disabled with "Start all first" until 14 Nov 2026: honest, and a
+              dead end. The other-browser chevron is withheld meanwhile (it would
+              open a URL nothing serves). A site the user stopped opens as before:
+              its URL shows rexenv's own stopped page. */}
           <SplitButton
-            disabled={status !== "running" && site.enabled !== false}
+            disabled={serve.busy}
             title={
-              status !== "running" && site.enabled !== false
-                ? `Nothing is serving ${url} — Start all first`
-                : undefined
+              needsStack
+                ? `Start rexenv's services, then open ${url}`
+                : // The label stays "Open in browser"; WHICH browser is the icon
+                  // and this sentence (the Quick links tile used to spell it).
+                  browser
+                  ? `Open ${url} in ${browser.name}`
+                  : `Open ${url}`
             }
-            onClick={() => void openExternal(url).catch(toastBackendError)}
-            menu={browserMenu}
+            onClick={() => void onOpenSite()}
+            menu={needsStack ? undefined : browserMenu}
             menuWidth={BROWSER_MENU_WIDTH}
             chevronLabel="Open this site in another browser"
           >
             <PreferredBrowserIcon className="h-[15px] w-[15px]" />
-            Open in browser
+            {needsStack ? (
+              <span data-starts-services>{startingThis ? "Starting services…" : "Start & open"}</span>
+            ) : (
+              <OpenInBrowserLabel />
+            )}
           </SplitButton>
+          {/* The editor — the one action the Quick links card held that existed
+              nowhere else on the page, and the one used most after the browser.
+              It opens on the SERVER's screen, so it is not offered over the web. */}
+          {canOpenOnThisScreen() && (
+            <SplitButton
+              title={editor ? `Open this project in ${editor.name}` : "Open this project in your editor"}
+              onClick={() => openSiteInEditor(editor, site.path, words.fileManager)}
+              menu={editorMenu}
+              chevronLabel="Open this project in another editor"
+            >
+              <AppIcon
+                icon={editor?.icon}
+                fallback={<Code className="h-[15px] w-[15px]" strokeWidth={1.8} />}
+                className="h-[15px] w-[15px]"
+              />
+              <span data-site-editor>{editor ? editor.name : "Editor"}</span>
+            </SplitButton>
+          )}
           {isWordpress && (
+            /* People press this without pressing Start all first (owner, 14 Nov
+               2026): it then showed an error and opened a browser on "can't
+               connect". With the services off it now says "Start & Magic Login"
+               and does both. A site the USER stopped is not started behind their
+               back — there it is off, and says why. */
             <SplitButton
               variant="primary"
-              disabled={adminBusy}
+              disabled={adminBusy || serve.busy || stoppedByUser}
+              title={
+                stoppedByUser
+                  ? "You stopped this site — start it first (⋯ → Start site), then sign in"
+                  : needsStack
+                    ? "Start rexenv's services, then sign in to this site's WordPress admin"
+                    : undefined
+              }
               onClick={onOpenAdmin}
-              menu={adminMenu}
+              menu={needsStack || stoppedByUser ? undefined : adminMenu}
               menuWidth={BROWSER_MENU_WIDTH}
               chevronLabel="Sign in through another browser"
             >
               <WordPressIcon className="h-[15px] w-[15px]" />
-              {adminBusy ? "Signing in…" : "Magic Login"}
+              {needsStack ? (
+                <span data-starts-services>
+                  {startingThis ? "Starting services…" : "Start & Magic Login"}
+                </span>
+              ) : (
+                <>{adminBusy ? "Signing in…" : "Magic Login"}</>
+              )}
             </SplitButton>
           )}
+          {/* Everything else a site can have done to it, so nothing needs a trip
+              back to the list. Stop site lives here, not as a button of its own
+              (ruling D3): it is the least-used of the four and the one the row
+              wrapped for. Rename is NOT here — its home on this page is Settings →
+              Site name — and neither is Open folder (the Site card's path row). */}
+          <Menu
+            trigger={
+              <button
+                type="button"
+                aria-label="More actions"
+                title="More actions"
+                data-site-more
+                className="flex h-[34px] w-[34px] items-center justify-center rounded-[9px] border border-rex-border bg-rex-surface-1 text-rex-text-muted transition-colors hover:border-rex-border-strong hover:bg-rex-surface-2 hover:text-rex-text"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            }
+          >
+            {onToggleEnabled && (
+              /* The copy keeps it apart from the footer's "Stop all": this stops
+                 ONE site — the shared web server and PHP pool keep running. */
+              /* One slot, four states — the Sites row's, word for word. */
+              <MenuItem
+                icon={
+                  stoppedByUser || needsStack ? (
+                    <Play className="h-[15px] w-[15px]" strokeWidth={1.7} />
+                  ) : (
+                    <Square className="h-[15px] w-[15px]" strokeWidth={1.7} />
+                  )
+                }
+                disabled={togglePending || serve.busy}
+                onSelect={() => {
+                  if (needsStack) void serve.startStack();
+                  else if (stoppedByUser && stackUp === false)
+                    void serve.startStack().then((ok) => {
+                      if (ok) onToggleEnabled(true);
+                    });
+                  else onToggleEnabled(stoppedByUser);
+                }}
+              >
+                {togglePending
+                  ? stoppedByUser
+                    ? "Starting…"
+                    : "Stopping…"
+                  : needsStack
+                    ? "Start services"
+                    : stoppedByUser
+                      ? stackUp === false
+                        ? "Start site and services"
+                        : "Start site"
+                      : "Stop site"}
+              </MenuItem>
+            )}
+            {onPin && (
+              <MenuItem
+                icon={
+                  pinned ? (
+                    <PinOff className="h-[15px] w-[15px]" strokeWidth={1.7} />
+                  ) : (
+                    <Pin className="h-[15px] w-[15px]" strokeWidth={1.7} />
+                  )
+                }
+                onSelect={() => onPin(!pinned)}
+              >
+                {pinned ? "Unpin" : "Pin to sidebar"}
+              </MenuItem>
+            )}
+            <MenuItem
+              icon={<Copy className="h-[15px] w-[15px]" strokeWidth={1.7} />}
+              onSelect={onDuplicate}
+            >
+              Duplicate
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem
+              icon={<Trash2 className="h-[15px] w-[15px]" strokeWidth={1.7} />}
+              danger
+              onSelect={onDelete}
+            >
+              Delete
+            </MenuItem>
+          </Menu>
         </div>
       </div>
     </div>
@@ -569,21 +710,17 @@ function Overview({
   switchServerPending,
   onPhp,
   onServer,
-  onDatabase,
-  onTerminal,
   onViewLogs,
 }: {
   site: Site;
   isWordpress: boolean;
   /** Whether the stack answers this site's URL right now (the header's pill). */
   isServing: boolean;
-  options: { minor: string; eolSince: string | null }[];
+  options: { minor: string; eolSince: string | null; extensionGap: import("@/types").ExtensionGap | null }[];
   switchPhpPending: boolean;
   switchServerPending: boolean;
   onPhp: (v: string) => void;
   onServer: (s: WebServer) => void;
-  onDatabase: () => void;
-  onTerminal: () => void;
   onViewLogs: () => void;
 }) {
   const siteUrlOf = useSiteUrl();
@@ -599,21 +736,12 @@ function Overview({
     enabled: onFrankenphp,
     staleTime: Infinity,
   });
-  const editor = usePreferredEditor();
   const words = usePlatformWords();
   // Joined with the OS's separator, not a literal slash: this rendered
   // `C:\Users\…\shop.rex/wp-config.php` on Windows (seen on the Dell, 19 Sep
   // 2026). A hardcoded `/` is a path spelled the macOS way even though nothing
   // about it reads as a macOS word.
   const wpConfig = `${site.path}${words.pathSep}wp-config.php`;
-  const editorMenu = useEditorMenu(site.path);
-  const terminalMenu = useTerminalMenu(site.id);
-  // Editor and folder open on the SERVER's screen — not offered over the web (`canOpenOnThisScreen`).
-  const screen = canOpenOnThisScreen();
-  const browser = usePreferredBrowser();
-  const browserMenu = useBrowserMenu(url);
-  const adminMenu = useBrowserMenu(() => magicLoginUrl(site, url));
-  const serverLabel = SERVERS.find((s) => s.value === site.webServer)?.name ?? site.webServer;
   const serverNote = SERVERS.find((s) => s.value === site.webServer)?.note;
   // The switch offers what core would ACCEPT (the New Site dialog's rule, ledger #643): a
   // server with no pin on this OS is absent, not listed-then-refused. The site's current
@@ -631,6 +759,9 @@ function Overview({
   // same option rows the select renders, so the badge and the list can never
   // disagree about which runtimes are dead.
   const sitesEol = options.find((o) => o.minor === site.phpVersion)?.eolSince ?? null;
+  // What the site's OWN minor lacks (PHP 8.6: swoole, apcu, redis) — the select's
+  // options carry the same tag, so the loss is visible before the switch too.
+  const sitesGap = options.find((o) => o.minor === site.phpVersion)?.extensionGap ?? null;
   return (
     <>
       <div className="rounded-xl border border-rex-border-subtle bg-rex-surface-1 p-[18px]">
@@ -645,12 +776,16 @@ function Overview({
             {eolNote(site.phpVersion, sitesEol, { wordpress: site.type === "wordpress" })}
           </div>
         )}
+        {sitesGap && (
+          <div className="mb-[14px] rounded-md border border-status-warning-border bg-status-warning-bg px-2.5 py-1.5 text-[0.6875rem] leading-[1.5] text-status-warning-bright">
+            {sitesGap.note}
+          </div>
+        )}
         {isWordpress && <CoreFilesBanner siteId={site.id} />}
         <div className="grid grid-cols-3 gap-[14px]">
           <EnvMini label="PHP version">
-            <span className="font-mono text-[1.125rem] font-semibold text-rex-text">
-              {onFrankenphp ? (embeddedPhp ?? site.phpVersion) : site.phpVersion}
-            </span>
+            {/* The select IS the value: it used to sit beside the same number in
+                large type, the one fact twice in one box. */}
             {onFrankenphp ? (
               <>
                 <select
@@ -679,15 +814,13 @@ function Overview({
                   <option key={o.minor} value={o.minor}>
                     {o.minor}
                     {eolTag(o.eolSince)}
+                    {gapTag(o.extensionGap)}
                   </option>
                 ))}
               </select>
             )}
           </EnvMini>
           <EnvMini label="Web server">
-            <span className="text-[0.9375rem] font-semibold capitalize text-rex-text">
-              {serverLabel}
-            </span>
             <select
               value={site.webServer}
               disabled={switchServerPending}
@@ -730,6 +863,12 @@ function Overview({
         </div>
       </div>
 
+      {/* Paths beside the site's read-only facts. The second card was "Quick
+          links": six tiles, five of which repeated something on this same screen
+          (browser and Magic Login in the header, Database and Terminal in the tab
+          bar, the folder on the path row) — the sixth, the editor, moved to the
+          header (14 Nov 2026). The facts came from Settings → "Site info", which
+          held no setting. */}
       <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-[14px]">
         <div className="min-w-0 rounded-xl border border-rex-border-subtle bg-rex-surface-1 p-[18px]">
           <div className="mb-[14px] font-mono text-[0.625rem] uppercase tracking-[0.13em] text-rex-text-muted">
@@ -744,77 +883,7 @@ function Overview({
             )}
           </div>
         </div>
-
-        <div className="min-w-0 rounded-xl border border-rex-border-subtle bg-rex-surface-1 p-[18px]">
-          <div className="mb-[14px] font-mono text-[0.625rem] uppercase tracking-[0.13em] text-rex-text-muted">
-            Quick links
-          </div>
-          <div className="grid grid-cols-2 gap-[9px]">
-            {/* Same rule as the header: no link the stack is not serving,
-                unless the user stopped THIS site (its URL shows rexenv's page). */}
-            <QuickTile
-              icon={<PreferredBrowserIcon />}
-              iconColor="text-rex-text-muted"
-              label={browser ? `Open in ${browser.name}` : "Browser"}
-              disabled={!isServing && site.enabled !== false}
-              title={!isServing && site.enabled !== false ? `Nothing is serving ${url} — Start all first` : undefined}
-              onClick={() => void openExternal(url).catch(toastBackendError)}
-              menu={browserMenu}
-              menuWidth={BROWSER_MENU_WIDTH}
-              menuLabel="Open this site in another browser"
-            />
-            {isWordpress && (
-              <QuickTile
-                icon={<WordPressIcon className="h-4 w-4" />}
-                iconColor="text-rex-accent-blue"
-                label="Magic Login"
-                onClick={() => void openWpAdmin(site, url)}
-                menu={adminMenu}
-                menuWidth={BROWSER_MENU_WIDTH}
-                menuLabel="Sign in through another browser"
-              />
-            )}
-            {screen && (
-              <QuickTile
-                icon={<AppIcon icon={editor?.icon} fallback={<Code className="h-4 w-4" />} />}
-                iconColor="text-rex-text-muted"
-                label={editor ? `Open in ${editor.name}` : "Open in editor"}
-                onClick={() => openSiteInEditor(editor, site.path, words.fileManager)}
-                menu={editorMenu}
-                menuLabel="Open this project in another editor"
-              />
-            )}
-            <QuickTile
-              icon={<Database className="h-4 w-4" />}
-              iconColor="text-rex-text-muted"
-              label="Database"
-              onClick={onDatabase}
-            />
-            <QuickTile
-              icon={<TerminalSquare className="h-4 w-4" />}
-              iconColor="text-brand-tint"
-              label="Terminal"
-              onClick={onTerminal}
-              menu={terminalMenu}
-              menuLabel="Open this folder in one of your own terminals"
-              // Over the web the editor and folder tiles are gone (no screen to open them on):
-              // without Magic Login that leaves three tiles, so Terminal fills the last row.
-              span2={!screen && !isWordpress}
-            />
-            {screen && (
-              <QuickTile
-                icon={<FolderOpen className="h-4 w-4" />}
-                iconColor="text-rex-text-muted"
-                label="Open project folder"
-                onClick={() => void openPath(site.path).catch(toastBackendError)}
-                // Keeps the 2-col grid full: WordPress adds Magic Login (odd tile
-                // count), so the folder tile fills the trailing slot instead of
-                // spanning and leaving a hole beside Terminal.
-                span2={!isWordpress}
-              />
-            )}
-          </div>
-        </div>
+        <SiteInfoCard site={site} />
       </div>
 
       <RecentLogs siteId={site.id} serving={isServing} onViewAll={onViewLogs} />
@@ -860,6 +929,45 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
     <div className="flex items-baseline justify-between gap-4">
       <div className="flex-none text-[0.75rem] text-rex-text-muted">{label}</div>
       <div className="min-w-0 text-right text-[0.8125rem] text-rex-text-bright">{children}</div>
+    </div>
+  );
+}
+
+/** The site's read-only facts — on Overview, where facts are read. It sat in
+ *  Settings until 14 Nov 2026, the one card there that held nothing to set. */
+function SiteInfoCard({ site }: { site: Site }) {
+  // The Sites row's rule, word for word: a Blank PHP site has a database only
+  // when it was made with a starter one. (This card said "no database" for
+  // every Blank PHP site, starter database or not, while it lived in Settings.)
+  const hasDb = site.type !== "php" || !!site.starterDb;
+  return (
+    <div data-site-info className="min-w-0 [&>div]:h-full">
+      <SettingsCard label="Site info">
+        <div className="flex max-w-[560px] flex-col gap-3">
+          <InfoRow label="Type">{TYPE_LABELS[site.type] ?? site.type}</InfoRow>
+          <InfoRow label="Database name">
+            {hasDb ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="truncate font-mono text-[0.78125rem]">{site.dbName}</span>
+                <CopyButton value={site.dbName} />
+              </span>
+            ) : (
+              <span className="text-rex-text-muted">— (no database)</span>
+            )}
+          </InfoRow>
+          {hasDb && (
+            <InfoRow label="Database engine">
+              <span className="font-mono text-[0.78125rem]">
+                {engineLabel(site.dbEngine)}
+                <span className="ml-2 text-rex-text-muted">
+                  127.0.0.1:{enginePort(site.dbEngine)}
+                </span>
+              </span>
+            </InfoRow>
+          )}
+          <InfoRow label="Multisite">{MULTISITE_LABELS[site.multisite] ?? site.multisite}</InfoRow>
+        </div>
+      </SettingsCard>
     </div>
   );
 }
@@ -977,7 +1085,6 @@ function SettingsTab({ site }: { site: Site }) {
 
   const trimmed = name.trim();
   const dirty = trimmed.length > 0 && trimmed !== site.name;
-  const hasDb = site.type !== "php";
 
   const days = cert?.daysLeft ?? 0;
   const expiryTone =
@@ -1071,32 +1178,6 @@ function SettingsTab({ site }: { site: Site }) {
       </SettingsCard>
         </div>
         <div className="flex flex-col gap-[14px]">
-          <SettingsCard label="Site info">
-        <div className="flex max-w-[560px] flex-col gap-3">
-          <InfoRow label="Type">{TYPE_LABELS[site.type] ?? site.type}</InfoRow>
-          <InfoRow label="Database name">
-            {hasDb ? (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="truncate font-mono text-[0.78125rem]">{site.dbName}</span>
-                <CopyButton value={site.dbName} />
-              </span>
-            ) : (
-              <span className="text-rex-text-muted">— (no database)</span>
-            )}
-          </InfoRow>
-          {hasDb && (
-            <InfoRow label="Database engine">
-              <span className="font-mono text-[0.78125rem]">
-                {engineLabel(site.dbEngine)}
-                <span className="ml-2 text-rex-text-muted">
-                  127.0.0.1:{enginePort(site.dbEngine)}
-                </span>
-              </span>
-            </InfoRow>
-          )}
-          <InfoRow label="Multisite">{MULTISITE_LABELS[site.multisite] ?? site.multisite}</InfoRow>
-        </div>
-      </SettingsCard>
           <SettingsCard label="HTTPS certificate">
         {certLoading ? (
           <div className="text-[0.78125rem] text-rex-text-muted">Reading certificate…</div>
@@ -1556,6 +1637,8 @@ function ChangeDomainDialog({ site, onClose }: { site: Site; onClose: () => void
       onClick={busy ? undefined : onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
         className="w-[460px] rounded-xl border border-rex-border bg-rex-surface-1 p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -1808,73 +1891,6 @@ function CopyButton({ value }: { value: string }) {
     >
       {copied ? <Check className="h-3.5 w-3.5 text-brand" /> : <Copy className="h-3.5 w-3.5" />}
     </IconBtn>
-  );
-}
-
-/** A tile in the Quick-links grid: colored icon + label. */
-/** A quick-link tile. With `menu`, the tile grows a chevron that opens it —
- *  as a SIBLING button, not a nested one: a `<button>` inside a `<button>` is
- *  invalid HTML and WebKit drops the inner click, so the frame moved to the
- *  wrapper and the label became its own button. */
-export function QuickTile({
-  icon,
-  iconColor,
-  label,
-  onClick,
-  span2,
-  menu,
-  menuLabel,
-  menuWidth = 210,
-  disabled,
-  title,
-}: {
-  icon: React.ReactNode;
-  iconColor: string;
-  label: string;
-  onClick?: () => void;
-  span2?: boolean;
-  /** The tile does nothing right now, and `title` says why (a disabled
-   *  button swallows hover, so the why sits on the tile itself). */
-  disabled?: boolean;
-  title?: string;
-  menu?: React.ReactNode;
-  menuLabel?: string;
-  menuWidth?: number;
-}) {
-  return (
-    <div
-      title={title}
-      className={cn(
-        "flex min-w-0 items-stretch rounded-[10px] border border-rex-border-subtle bg-rex-well text-[0.78125rem] text-rex-text-bright transition-colors hover:border-rex-border-strong hover:bg-rex-surface-2",
-        span2 && "col-span-2",
-        disabled && "opacity-50 hover:border-rex-border-subtle hover:bg-rex-well",
-      )}
-    >
-      <button
-        onClick={onClick}
-        disabled={disabled}
-        className="flex min-w-0 flex-1 items-center gap-[9px] rounded-[10px] px-[11px] py-[10px] text-left disabled:cursor-default"
-      >
-        <span className={cn("flex flex-none", iconColor)}>{icon}</span>
-        <span className="truncate">{label}</span>
-      </button>
-      {menu && (
-        <Menu align="right" width={menuWidth} trigger={
-          <button
-            aria-label={menuLabel}
-            title={menuLabel}
-            // The SEAM is the affordance: without a divider the chevron reads
-            // as decoration on one wide button, and "what happens if I click
-            // there" has no answer. Same seam the header split button gets.
-            className="flex h-full flex-none items-center rounded-r-[10px] border-l border-rex-border-subtle px-[7px] text-rex-text-muted transition-colors hover:bg-rex-hover hover:text-rex-text"
-          >
-            <ChevronDown className="h-[13px] w-[13px]" strokeWidth={2} />
-          </button>
-        }>
-          {menu}
-        </Menu>
-      )}
-    </div>
   );
 }
 

@@ -205,7 +205,120 @@ impl WireReading {
 }
 
 pub async fn edge_wire_reading(host: &str, https_port: u16) -> WireReading {
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], https_port));
+    wire_reading_at(host, std::net::SocketAddr::from(([127, 0, 0, 1], https_port))).await
+}
+
+/// **Our edge answers IPv6 loopback while IPv4 loopback will not complete an exchange: another
+/// program holds the port's IPv4 side, and our edge is up beside it** (ledger #971). An
+/// [`WireReading::Unreadable`] IPv4 wire alone says nothing about who listens, and was read as a
+/// busy machine. On macOS a program that binds IPv4 `*:443` before the edge daemon at boot leaves
+/// the edge alive on the IPv6 wildcard alone — its admin socket answers, the reload succeeds, and
+/// Start all, the watchdog and `rex doctor` each blamed a boot or a large copy, the last one
+/// offering the blanket `sudo kill $(sudo lsof -t …)` that kills rexenv's own edge (a root
+/// `python3`, the 15.8 VM, 15 Nov 2026).
+///
+/// IPv4 is read AGAIN after the IPv6 answer: a loaded machine can miss one probe and answer the
+/// next, and one miss beside one answer would name a program that is not there. Only an IPv4
+/// wire that fails on both sides of a marker-carrying IPv6 answer counts.
+///
+/// Never true where the edge has no IPv6 listener to answer (Windows binds `127.0.0.1` only),
+/// nor where a taken IPv4 side stops the edge binding at all (Linux: `bind: address already in
+/// use`, the #970 gate's case).
+pub async fn v4_taken_beside_our_edge(host: &str, https_port: u16, v4: WireReading) -> bool {
+    if v4 != WireReading::Unreadable {
+        return false;
+    }
+    let v6 = std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, https_port));
+    wire_reading_at(host, v6).await == WireReading::Ours
+        && matches!(
+            edge_wire_reading(host, https_port).await,
+            WireReading::Unreadable | WireReading::AnsweredNotOurs
+        )
+}
+
+/// **Our edge answers IPv6 loopback while IPv4 loopback REFUSES the port: the edge is up, and
+/// something on the machine turns IPv4 loopback away from it** (ledger #975). A refused connect
+/// is the proof that nothing is listening ([`EdgeWire::NoAnswer`]) — except beside an edge whose
+/// one dual-stack listener is answering `[::1]` at that moment. Start all read the refusal alone
+/// and said "rexenv's edge did not come up … this is ours to fix: Start all again", to a user
+/// whose edge had logged `server running` three milliseconds after its start and went on
+/// refusing until a reboot (0.9.8, macOS 26.5, 16 Nov 2026): the sentence named a failure that
+/// had not happened and a fix that rebuilds nothing.
+///
+/// IPv4 is read AGAIN after the IPv6 answer, as [`v4_taken_beside_our_edge`] does and for its
+/// reason: an edge still binding refuses one probe and answers the next.
+///
+/// Never true where the edge has no IPv6 listener to answer (Windows binds `127.0.0.1` only):
+/// there a refusal stays what it was.
+pub async fn v4_refused_beside_our_edge(host: &str, https_port: u16, v4: WireReading) -> bool {
+    if v4 != WireReading::NoAnswer {
+        return false;
+    }
+    let v6 = std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, https_port));
+    wire_reading_at(host, v6).await == WireReading::Ours && edge_wire_reading(host, https_port).await == WireReading::NoAnswer
+}
+
+/// What `rex doctor` says for an edge of ours that is up while one probe of its port completed no
+/// exchange in time ([`WireReading::Unreadable`]) and no IPv4 holder was found beside it (ledger
+/// #977). That reading is no evidence of anyone else on the port; doctor folded it into "another
+/// proxy answers :443 IN FRONT of rexenv" — the fold the watchdog dropped in #811 and Start all
+/// in #958. Seen on the 15.8 VM, 19 Nov 2026: 35 s after the edge had recovered, with only
+/// rexenv's caddy listening, and "answering as rexenv" on the three reads that followed.
+pub fn unreadable_wire_note(https_port: u16) -> String {
+    format!(
+        "rexenv's edge is running but did not answer port {https_port} in time — one slow probe, which a \
+         busy machine gives (a boot, a large copy). Run doctor again in a moment; if it stays, Stop \
+         all then Start all rebuilds the edge."
+    )
+}
+
+/// What Start all, the watchdog and `rex doctor` say for [`v4_refused_beside_our_edge`]. It names
+/// no program and offers no command: nothing is listening in front of the edge, so there is
+/// nobody to look up, and what refuses the connection (a packet-filter rule, a VPN, a network
+/// filter) is not something rexenv can see or should switch off.
+pub fn v4_refused_sentence(https_port: u16) -> String {
+    format!(
+        "rexenv's edge is running and answers on IPv6 loopback (::1), but 127.0.0.1:{https_port} refuses \
+         connections — something on this machine is turning IPv4 loopback away from it (a firewall or \
+         packet-filter rule, a VPN, a network filter). No site loads while it does. Start all rebuilds \
+         nothing here; the edge answers by itself once that is off."
+    )
+}
+
+/// What Start all, the watchdog and `rex doctor` say for [`v4_taken_beside_our_edge`] — one
+/// sentence, three doors. A NAMED holder gets the command that stops it; an unnamed one (a root
+/// listener an unprivileged lookup cannot see) gets the platform's LISTING command and never a
+/// blanket kill: our own edge is one of the port's listeners (#811).
+pub fn v4_holder_sentence(
+    https_port: u16,
+    help: crate::platform::traits::PortConflictHelp,
+    listing: Option<String>,
+) -> String {
+    let lead = |holder: &str| {
+        format!(
+            "rexenv's edge is running, but {holder} holds port {https_port} on IPv4 — it took the port before the edge started, so no site loads."
+        )
+    };
+    match help.holder {
+        Some(holder) => {
+            let quit = help.app.unwrap_or_else(|| "it".into());
+            let fix = help.free_command.map(|c| format!("\n$ {c}")).unwrap_or_default();
+            format!("{} Stop {quit}; the edge then answers by itself, with no Start all.{fix}", lead(&holder))
+        }
+        None => {
+            let how = listing
+                .map(|c| format!(" This lists what listens on the port — the entry that is not caddy is the one:\n$ {c}"))
+                .unwrap_or_default();
+            format!(
+                "{} Stop that program; the edge then answers by itself, with no Start all.{how}",
+                lead("another program")
+            )
+        }
+    }
+}
+
+async fn wire_reading_at(host: &str, addr: std::net::SocketAddr) -> WireReading {
+    let https_port = addr.port();
     // A REFUSED connect is the only proof that nothing is listening. A timeout
     // proves nothing, so it resolves toward `Foreign` with every other
     // ambiguous case — which is why the wait must outlast how long THIS OS
@@ -456,9 +569,13 @@ pub fn start(platform: &dyn Platform, caddy_bin: &Path, caddyfile: &Path) -> Res
         "caddyfile".to_string(),
     ];
     // Caddy logs (JSON) to stderr — capture it to a per-service log file.
-    let log = platform.paths().log_dir()?.join("caddy-stdout.log");
+    let log = platform.paths().log_dir()?.join(EDGE_CHILD_LOG);
     platform.supervisor().spawn_logged(caddy_bin, &args, &log)
 }
+
+/// The file a CHILD edge's output goes to, in the app's log folder. A supervised edge writes
+/// elsewhere — `ServiceManager::edge_log_path` answers for whichever edge is running.
+pub const EDGE_CHILD_LOG: &str = "caddy-stdout.log";
 
 /// Wait, without blocking a thread, for a just-spawned child edge's admin socket to answer
 /// (ledger #853) — so Start all says "done" only for an edge that is up. Returns `Ok` once it
@@ -1194,6 +1311,125 @@ mod tests {
             "a second probe client appeared in proxy.rs — `edge_wire` is the one place the \
              wire is identified"
         );
+    }
+
+    /// Ledger #971 — the sentence for a holder on the port's IPv4 side beside a live edge: a NAMED
+    /// holder gets its own command; an unnamed one gets the LISTING command and never a kill (our
+    /// edge is one of the listeners); neither blames a busy machine nor offers Start all as a fix.
+    #[test]
+    fn a_v4_holder_beside_our_edge_is_named_or_listed_never_blanket_killed() {
+        use crate::platform::traits::PortConflictHelp;
+        let named = v4_holder_sentence(
+            443,
+            PortConflictHelp { holder: Some("python3 (pid 7)".into()), app: None, free_command: Some("sudo kill 7".into()) },
+            Some("LIST".into()),
+        );
+        assert!(named.contains("python3 (pid 7) holds port 443 on IPv4"), "{named}");
+        assert!(named.ends_with("\n$ sudo kill 7"), "the toast's command block: {named}");
+        assert!(!named.contains("LIST"), "a named holder needs no listing: {named}");
+        let unnamed = v4_holder_sentence(
+            443,
+            // What macOS answers for a root holder: nobody named, and the blanket command.
+            PortConflictHelp { holder: None, app: None, free_command: Some("sudo kill $(sudo lsof -t -iTCP:443 -sTCP:LISTEN)".into()) },
+            Some("LIST".into()),
+        );
+        assert!(unnamed.contains("another program holds port 443 on IPv4"), "{unnamed}");
+        assert!(unnamed.ends_with("\n$ LIST"), "{unnamed}");
+        assert!(!unnamed.contains("kill"), "the blanket command kills rexenv's own edge: {unnamed}");
+        let bare = v4_holder_sentence(443, PortConflictHelp::default(), None);
+        assert!(!bare.contains('$'), "no command at all where the platform has none: {bare}");
+        for s in [&named, &unnamed, &bare] {
+            assert!(!s.contains("  "), "a continuation's indentation leaked into the sentence: {s}");
+            assert!(!s.contains("busy"), "{s}");
+            assert!(s.contains("with no Start all"), "{s}");
+        }
+    }
+
+    /// Ledger #977 — doctor's sentence for one unreadable probe names nobody else, and doctor asks
+    /// for it BEFORE its conflict fold can speak.
+    #[test]
+    fn doctor_does_not_call_a_slow_probe_another_proxy() {
+        let said = unreadable_wire_note(443);
+        assert!(said.contains("port 443") && said.contains("Run doctor again"), "{said}");
+        assert!(!said.contains("proxy") && !said.contains("quit") && !said.contains('$') && !said.contains("  "), "{said}");
+        let src = include_str!("../cli_server.rs");
+        let doctor = &src[src.find("\"doctor\" => {").expect("doctor")..];
+        let note = doctor.find("unreadable_wire_note(").expect("doctor never says the slow sentence");
+        assert!(doctor[..note].contains("WireReading::Unreadable"), "it is said for the unreadable reading");
+        assert!(note < doctor.find("let edge_conflict").expect("the fold"), "the note is decided before the fold");
+        // The CLI prints a note in place of the conflict line.
+        let cli = include_str!("../../../cli/src/main.rs");
+        let edge = &cli[cli.find("let edge = &data[\"edge\"];").expect("the Edge line")..];
+        assert!(edge.find("edge[\"note\"]").expect("note") < edge.find("edge[\"conflict\"]").expect("conflict"), "note first");
+    }
+
+    /// Ledger #975 — a refused IPv4 wire is "the edge is up, IPv4 loopback is turned away" ONLY
+    /// with our marker answering IPv6 beside it: with nothing on `[::1]` it stays an edge that did
+    /// not come up, and a reading that is not a refusal is never re-judged. The positive leg needs
+    /// our edge's TLS on `[::1]` — a run on a real machine is its proof.
+    #[tokio::test]
+    async fn a_refused_v4_wire_alone_is_an_edge_that_is_not_up() {
+        // A refused port, held for the test's length; the fixture checks its own reading.
+        let (port, _held) = refused_port().await;
+        assert!(!v4_refused_beside_our_edge("adminer.rex", port, WireReading::NoAnswer).await, "nothing answers [::1]");
+        for other in [WireReading::Ours, WireReading::AnsweredNotOurs, WireReading::Unreadable] {
+            assert!(!v4_refused_beside_our_edge("adminer.rex", port, other).await, "{other:?}");
+        }
+        let said = v4_refused_sentence(443);
+        assert!(said.contains("127.0.0.1:443 refuses") && said.contains("(::1)"), "{said}");
+        assert!(!said.contains("  "), "a continuation's indentation leaked into the sentence: {said}");
+        assert!(!said.contains('$') && !said.contains("kill"), "nobody to name, nothing to run: {said}");
+        assert!(!said.contains("did not come up"), "the edge IS up: {said}");
+        // All three doors ask it before they call a refusal an edge that is not serving.
+        for (door, src) in [
+            ("Start all", include_str!("../commands/services.rs")),
+            ("the watchdog", include_str!("service_manager.rs")),
+            ("rex doctor", include_str!("../cli_server.rs")),
+        ] {
+            assert!(src.contains("v4_refused_beside_our_edge(") && src.contains("v4_refused_sentence("), "{door} does not ask");
+        }
+    }
+
+    /// A loopback port nothing answers — checked, not assumed — and held so the next
+    /// `bind(…:0)` in the parallel run is not handed it.
+    ///
+    /// The fixture used to bind `127.0.0.1:0` and drop the listener: a port free for the next
+    /// ephemeral bind anywhere in `cargo test --lib`, and once (1 Dec 2026) another test listened
+    /// there in between — the reading was `Unreadable`, not `NoAnswer`, and the test went red on
+    /// its FIXTURE, not its claim. Now: the CLIENT end of a held connection, whose ephemeral port
+    /// nobody listens on (a SYN is refused) and which every OS's ephemeral allocator skips while
+    /// a socket is bound to it. Not a promise that nothing can bind it: std's `TcpListener`
+    /// sets `SO_REUSEADDR`, and macOS then lets an EXPLICIT bind of a non-listening port through
+    /// (measured 2 Dec 2026 — an assertion of the opposite failed every run). So the reading is
+    /// taken here, and a port that answers is replaced, up to five times. Only this check could
+    /// race: every assertion on the claim expects `false`, which a late listener also yields.
+    async fn refused_port() -> (u16, (std::net::TcpListener, std::net::TcpStream, std::net::TcpStream)) {
+        for _ in 0..5 {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a listener");
+            let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).expect("a connection");
+            let (server, _) = listener.accept().expect("accepted");
+            let port = client.local_addr().unwrap().port();
+            if edge_wire_reading("adminer.rex", port).await == WireReading::NoAnswer {
+                return (port, (listener, client, server));
+            }
+        }
+        panic!("fixture: five held loopback ports in a row were answered by something");
+    }
+
+    /// Ledger #971 — an unreadable IPv4 wire is a holder ONLY with our marker answering IPv6
+    /// beside it: with nothing on `[::1]` it stays what it was (a slow edge), and a reading that
+    /// is not unreadable is never re-judged. The positive leg needs our edge's TLS on `[::1]` —
+    /// the macOS VM run is its proof.
+    #[tokio::test]
+    async fn an_unreadable_v4_wire_alone_is_not_a_holder() {
+        // Accepts and never speaks TLS: what the root `python3` did.
+        let holder = std::net::TcpListener::bind("127.0.0.1:0").expect("a held port");
+        let port = holder.local_addr().unwrap().port();
+        assert_eq!(edge_wire_reading("adminer.rex", port).await, WireReading::Unreadable, "fixture: listening, no exchange");
+        assert!(!v4_taken_beside_our_edge("adminer.rex", port, WireReading::Unreadable).await, "nothing answers [::1]");
+        for other in [WireReading::Ours, WireReading::AnsweredNotOurs, WireReading::NoAnswer] {
+            assert!(!v4_taken_beside_our_edge("adminer.rex", port, other).await, "{other:?}");
+        }
     }
 
     /// The probe's wait has to outlast how long the OS takes to REFUSE a closed

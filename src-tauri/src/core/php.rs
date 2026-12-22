@@ -64,6 +64,72 @@ pub fn pdo_pgsql_supported_on(model: &crate::platform::traits::PoolModel, patch:
     }
 }
 
+/// What `minor`'s build on this platform lacks that the minor before it has, or `None`
+/// (ledger #981).
+pub fn extension_gap(minor: &str) -> Option<crate::state::models::ExtensionGap> {
+    extension_gap_on(&crate::platform::current().supervisor().php_pool_model(), minor)
+}
+
+/// [`extension_gap`] for a given pool model — pure, so a test states each platform's answer
+/// on any host.
+///
+/// Two sources, one per model, and neither is a second list: a php-cgi group answers from
+/// its own `per_version` table (the rule that already keeps a dropped extension's line out
+/// of the ini), the php-fpm platforms from the table beside the build's pin
+/// (`binaries::php_fpm_extension_gaps`, which mirrors rexenv/runtimes'
+/// `docs/bulk-modules-<minor>.txt`).
+pub fn extension_gap_on(
+    model: &crate::platform::traits::PoolModel,
+    minor: &str,
+) -> Option<crate::state::models::ExtensionGap> {
+    let names: Vec<&str> = match model {
+        crate::platform::traits::PoolModel::CgiGroup(g) => {
+            // Only what THIS minor newly lacks: an extension dropped minors ago is not news.
+            let before = previous_minor(minor).map(|p| g.dropped(&p)).unwrap_or_default();
+            g.dropped(minor).into_iter().filter(|e| !before.contains(e)).collect()
+        }
+        crate::platform::traits::PoolModel::Fpm => binaries::php_fpm_extension_gaps(minor).to_vec(),
+    };
+    if names.is_empty() {
+        return None;
+    }
+    let list = match names.as_slice() {
+        [one] => one.to_string(),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+        [] => String::new(),
+    };
+    let (verb, has, one) = if names.len() == 1 {
+        ("is", "it has no release", "it")
+    } else {
+        ("are", "none of them has a release", "one of them")
+    };
+    let stay = previous_minor(minor)
+        .map(|p| format!(" A site that needs {one} should stay on PHP {p} for now."))
+        .unwrap_or_default();
+    Some(crate::state::models::ExtensionGap {
+        note: format!(
+            "{list} {verb} not available on PHP {minor} yet — {has} that works on it. \
+             Everything else, WordPress included, runs.{stay}"
+        ),
+        names: names.into_iter().map(String::from).collect(),
+    })
+}
+
+/// The pinned minor just below `minor`, numerically — the one a site would stay on.
+fn previous_minor(minor: &str) -> Option<String> {
+    let key = |m: &str| {
+        let mut it = m.split('.');
+        Some((it.next()?.parse::<u32>().ok()?, it.next()?.parse::<u32>().ok()?))
+    };
+    let at = key(minor)?;
+    binaries::standard_pins()
+        .php_versions
+        .iter()
+        .map(|p| minor_of(p))
+        .filter(|m| key(m).is_some_and(|k| k < at))
+        .max_by_key(|m| key(m))
+}
+
 /// The oldest PHP minor rexenv can currently run with a PostgreSQL driver — for
 /// the sentence a refusal shows someone whose site is on an older one.
 ///
@@ -199,6 +265,7 @@ fn security_end(minor: &str) -> Option<&'static str> {
         "8.3" => "2027-12-31",
         "8.4" => "2028-12-31",
         "8.5" => "2029-12-31",
+        "8.6" => "2030-12-31",
         _ => return None,
     })
 }
@@ -606,6 +673,7 @@ pub fn list_versions(
         xdebug_unavailable_reason: binaries::xdebug_unavailable_reason(&minor),
         xdebug_version: None,
         eol_since: eol_since(&minor),
+        extension_gap: extension_gap(&minor),
         postgres_supported: false,
         serving: None,
         upstream: None,
@@ -623,6 +691,8 @@ pub fn list_versions(
         is_default: false,
         minor,
     });
+    // The pool this platform starts — what a patch must carry to be offered (`php_newer_than`).
+    let pool = crate::platform::current().supervisor().php_pool_model();
     let mut rows: Vec<PhpVersionView> = store::list_php_versions(conn)?
         .into_iter()
         .map(|v| {
@@ -638,12 +708,14 @@ pub fn list_versions(
             // discrepancy, and kept offering an update already applied.
             let effective = crate::core::updates::floored(&v.minor, v.selected_patch.as_deref())
                 .unwrap_or_default();
+            let updatable = catalog.php_newer_than(&effective, arch, &pool);
             PhpVersionView {
                 unavailable_reason: not_on_this_os,
                 xdebug_supported: binaries::xdebug_supported(&v.minor),
                 xdebug_unavailable_reason: binaries::xdebug_unavailable_reason(&v.minor),
                 xdebug_version: binaries::xdebug_version_for(&v.minor),
                 eol_since: eol_since(&v.minor),
+                extension_gap: extension_gap(&v.minor),
                 // The EFFECTIVE patch, not the minor: this row's whole point is
                 // to answer for what will actually run (ledger #550).
                 postgres_supported: pdo_pgsql_supported(&effective),
@@ -670,18 +742,10 @@ pub fn list_versions(
                 // binaries would otherwise render a button that downloads
                 // ~100 MB and then fails at the last resolve. No minor: the
                 // catalog derives it from `effective`, which IS a patch of it.
-                updatable: catalog.newer_than(
-                    crate::core::updates::Family::Php,
-                    &effective,
-                    arch,
-                ),
-                update_cost: update_cost(
-                    &effective,
-                    catalog
-                        .newer_than(crate::core::updates::Family::Php, &effective, arch)
-                        .as_deref(),
-                    &postgres_sites_on(conn, &v.minor),
-                ),
+                // Complete for THIS platform's pool (`php_newer_than`): asking every OS for
+                // `php-fpm` offered Windows no PHP patch at all until 2 Dec 2026.
+                updatable: updatable.clone(),
+                update_cost: update_cost(&effective, updatable.as_deref(), &postgres_sites_on(conn, &v.minor)),
                 patch: effective,
                 minor: v.minor,
                 fpm_port: v.fpm_port,
@@ -1581,39 +1645,39 @@ mod tests {
 
     #[test]
     fn an_update_that_removes_postgresql_says_so_and_names_the_sites() {
-        // The case: a minor rexenv builds (8.3.36, driver) with upstream's next
-        // patch on offer (8.3.37, no driver). That is the ONLY direction that
+        // The case: a minor rexenv builds (8.3.38, driver) with upstream's next
+        // patch on offer (8.3.39, no driver). That is the ONLY direction that
         // costs anything.
         // The php-fpm platforms' answer (rexenv/runtimes' builds, asked per patch); the
         // Windows group's is at the end. Stated per model so it holds on every host.
         let fpm = crate::platform::traits::PoolModel::Fpm;
         let update_cost = |c: &str, u: Option<&str>, s: &[String]| update_cost_on(&fpm, c, u, s);
         let none: [String; 0] = [];
-        let cost = update_cost("8.3.36", Some("8.3.37"), &none).expect("a cost");
-        assert!(cost.contains("8.3.37") && cost.contains("PostgreSQL"), "{cost}");
+        let cost = update_cost("8.3.38", Some("8.3.39"), &none).expect("a cost");
+        assert!(cost.contains("8.3.39") && cost.contains("PostgreSQL"), "{cost}");
         assert!(cost.contains("no site here uses it"), "with no sites, say so: {cost}");
 
         // With sites, it names them — a warning a user cannot check is a warning
         // they will click past.
-        let one = update_cost("8.3.36", Some("8.3.37"), &["shop.rex".to_string()]).unwrap();
+        let one = update_cost("8.3.38", Some("8.3.39"), &["shop.rex".to_string()]).unwrap();
         assert!(one.contains("shop.rex"), "{one}");
         let two = update_cost(
-            "8.3.36",
-            Some("8.3.37"),
+            "8.3.38",
+            Some("8.3.39"),
             &["shop.rex".to_string(), "api.rex".to_string()],
         )
         .unwrap();
         assert!(two.contains("2 sites") && two.contains("shop.rex") && two.contains("api.rex"));
 
         // Nothing to say in every other direction:
-        assert_eq!(update_cost("8.3.36", None, &none), None, "no offer, no cost");
+        assert_eq!(update_cost("8.3.38", None, &none), None, "no offer, no cost");
         assert_eq!(
-            update_cost("8.3.37", Some("8.3.38"), &none),
+            update_cost("8.3.39", Some("8.3.40"), &none),
             None,
             "neither build has the driver — the update takes nothing away"
         );
         assert_eq!(
-            update_cost("8.3.37", Some("8.3.34"), &none),
+            update_cost("8.3.39", Some("8.3.34"), &none),
             None,
             "already on a build without it"
         );
@@ -1629,7 +1693,37 @@ mod tests {
             zend_extensions: &[],
             per_version: &[],
         });
-        assert_eq!(update_cost_on(&group, "8.3.36", Some("8.3.37"), &none), None, "the group never loses the driver");
+        assert_eq!(update_cost_on(&group, "8.3.38", Some("8.3.39"), &none), None, "the group never loses the driver");
+    }
+
+    /// PHP 8.6 ships without the extensions that have no release for it, and says so — per
+    /// platform, from that platform's own table, as one sentence built here.
+    #[test]
+    fn a_minor_missing_extensions_says_which_and_where_to_stay() {
+        use crate::platform::traits::{CgiGroup, ExtChange, PoolModel};
+        let fpm = PoolModel::Fpm;
+        let gap = extension_gap_on(&fpm, "8.6").expect("the php-fpm 8.6 build has gaps");
+        assert_eq!(gap.names, ["swoole", "apcu", "redis"]);
+        assert!(gap.note.starts_with("swoole, apcu and redis are not available on PHP 8.6 yet"), "{}", gap.note);
+        assert!(gap.note.contains("— none of them has a release that works on it."), "{}", gap.note);
+        assert!(gap.note.contains("stay on PHP 8.5"), "names the minor to stay on: {}", gap.note);
+        assert!(gap.note.contains("WordPress"), "says what does run: {}", gap.note);
+        for whole in ["7.4", "8.0", "8.3", "8.5"] {
+            assert_eq!(extension_gap_on(&fpm, whole), None, "{whole} is complete");
+        }
+        // A php-cgi group answers from its own per-version table, and only with what the
+        // minor NEWLY lacks: an extension dropped two minors ago is not this minor's news.
+        let group = PoolModel::CgiGroup(CgiGroup {
+            extensions: &["curl", "imap", "old"],
+            zend_extensions: &[],
+            per_version: &[("imap", ExtChange::DroppedFrom("8.6")), ("old", ExtChange::DroppedFrom("8.4"))],
+        });
+        let gap = extension_gap_on(&group, "8.6").expect("imap is gone from 8.6");
+        assert_eq!(gap.names, ["imap"]);
+        assert!(gap.note.starts_with("imap is not available on PHP 8.6 yet — it has no release that works on it."), "{}", gap.note);
+        assert!(gap.note.contains("needs it should stay on PHP 8.5"), "{}", gap.note);
+        assert_eq!(extension_gap_on(&group, "8.5"), None, "`old` left in 8.4, not 8.5");
+        assert_eq!(extension_gap_on(&group, "8.4").map(|g| g.names), Some(vec!["old".to_string()]));
     }
 
     #[test]
@@ -1640,7 +1734,7 @@ mod tests {
         let fpm = crate::platform::traits::PoolModel::Fpm;
         let pdo_pgsql_supported = |v: &str| pdo_pgsql_supported_on(&fpm, v);
         let oldest_pdo_pgsql_minor = || oldest_pdo_pgsql_minor_on(&fpm);
-        for yes in ["8.0.30", "8.1.34", "8.2.35", "8.3.36", "8.4.27", "8.5.12"] {
+        for yes in ["8.0.30", "8.1.34", "8.2.37", "8.3.38", "8.4.29", "8.5.14", "8.6.1"] {
             assert!(pdo_pgsql_supported(yes), "{yes} is one of ours");
         }
         // Upstream's do not — including patches NEWER than our pins, which is
@@ -1649,7 +1743,7 @@ mod tests {
         // (#550). 8.3.32 WAS that version and is now ours, which is the fix; a
         // future 8.3.33 puts the machine right back there, so the shape is
         // asserted with the versions upstream will publish next.
-        for no in ["7.4.33", "8.0.31", "8.3.37", "8.2.36", "8.4.28", "8.5.13"] {
+        for no in ["7.4.33", "8.0.31", "8.3.39", "8.2.38", "8.4.30", "8.5.15", "8.6.2"] {
             assert!(!pdo_pgsql_supported(no), "{no} is not a build rexenv made");
         }
         // 7.4 is OURS and still has no driver: the answer must come from the

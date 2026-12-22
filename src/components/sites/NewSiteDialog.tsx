@@ -4,7 +4,7 @@ import { toastBackendError } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, CheckCircle2, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw, X as XIcon } from "lucide-react";
 import { cn, TECH_INPUT } from "@/lib/utils";
-import { eolNote, eolTag } from "@/lib/php";
+import { eolNote, eolTag, gapTag } from "@/lib/php";
 import { Button } from "@/components/ui/button";
 import { StartStopToggle } from "@/components/common/StartStopToggle";
 import { dbEngineRefusals, defaultTld, inspectLinkedFolder, listBlueprints, listPhpVersions, listSites, liveSyncCreateFromLive, liveSyncPreview, offeredDbEngines, offeredWebServers, pickFolder, repoProbe, siteProvisionCancel, siteProvisionJob, wpMultisiteConvert } from "@/lib/ipc";
@@ -27,12 +27,16 @@ function generatePassword(): string {
   return Array.from(buf, (n) => chars[n % chars.length]).join("");
 }
 
-/** Labels for the web servers; WHICH are offered is core's answer (`offeredWebServers`). */
-const SERVERS: { value: WebServer; label: string }[] = [
+/** Labels for the web servers; WHICH are offered is core's answer (`offeredWebServers`).
+ *  Short names in the select, what each READS in `note` under the fields — the Overview
+ *  card's rule (ledger #924): a closed select shows the chosen option whole or cut, and
+ *  `OpenLiteSpeed (.htaccess + LSCache)` needed 247px in a 164px control
+ *  (`wk-checks/phpselect.js`, 2 Dec 2026). */
+const SERVERS: { value: WebServer; label: string; note?: string }[] = [
   { value: "nginx", label: "Nginx" },
   { value: "frankenphp", label: "FrankenPHP" },
-  { value: "apache", label: "Apache (.htaccess)" },
-  { value: "openlitespeed", label: "OpenLiteSpeed (.htaccess + LSCache)" },
+  { value: "apache", label: "Apache", note: "Apache reads .htaccess." },
+  { value: "openlitespeed", label: "OpenLiteSpeed", note: "OpenLiteSpeed reads .htaccess and serves LSCache." },
 ];
 
 /** WordPress locales offered in the dialog ("" → default en_US). */
@@ -459,6 +463,8 @@ export function NewSiteDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
       <div
+        role="dialog"
+        aria-modal="true"
         className="flex max-h-[88vh] w-[516px] flex-col overflow-hidden rounded-xl border border-rex-border bg-rex-surface-1 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -956,7 +962,7 @@ function Step2(p: {
   webServer: WebServer;
   setWebServer: (v: WebServer) => void;
   /** The servers core will accept on this build — never the module's own list (W10). */
-  offeredServers: { value: WebServer; label: string }[];
+  offeredServers: { value: WebServer; label: string; note?: string }[];
   /** Why a server the user might look for is absent, or undefined when none is. */
   serverNote?: string;
   /** The engines core will accept on this build — undefined until it answers (W10). */
@@ -1022,6 +1028,9 @@ function Step2(p: {
   const eolChoice = p.installed.find((v) => v.minor === p.phpVersion && v.eolSince) as
     | (import("@/types").PhpVersion & { eolSince: string })
     | undefined;
+  // What the chosen minor's build lacks, as core's own sentence (PHP 8.6 without
+  // swoole, apcu, redis): said here, before the site exists, not by a fatal later.
+  const gapChoice = p.installed.find((v) => v.minor === p.phpVersion)?.extensionGap ?? null;
   return (
     <div className="flex flex-col gap-3">
       {/* Blueprints are a WORDPRESS preset (plugins, themes, multisite mode,
@@ -1157,7 +1166,13 @@ function Step2(p: {
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-[13px]">
+      {/* Two columns, not three: a closed select shows the chosen option whole or cut, and the
+          PHP one carries a version AND its tag (`7.4 — end of life`, `8.6 — no swoole +2`).
+          Thirds of this 516px dialog left ~125px of text — `8.6 — no swoo` on the 15.8 VM (1 Dec
+          2026), and `7.4 — end of life` cut the same way; a wider PHP third starved Web server's
+          `OpenLiteSpeed`. `wk-checks/phpselect.js` measures every option of every select here
+          against its closed control. */}
+      <div className="grid grid-cols-2 gap-[13px]">
         <Field label="PHP version">
           <select value={p.phpVersion} onChange={(e) => p.setPhpVersion(e.target.value)} className={cn(FIELD_SELECT, "font-mono")}>
             {p.installed.length === 0 && <option value={p.defaultVersion}>{p.defaultVersion}</option>}
@@ -1165,6 +1180,7 @@ function Step2(p: {
               <option key={v.minor} value={v.minor}>
                 {v.minor}
                 {eolTag(v.eolSince)}
+                {gapTag(v.extensionGap)}
               </option>
             ))}
           </select>
@@ -1229,6 +1245,11 @@ function Step2(p: {
       {/* Why a web server is missing, said where it would have been — the same rule as the
           PostgreSQL note below: a control with fewer options than it had elsewhere reads as a
           bug unless it says why. */}
+      {p.offeredServers.find((s) => s.value === p.webServer)?.note && (
+        <div className="-mt-1 text-[0.6875rem] leading-[1.5] text-rex-text-muted">
+          {p.offeredServers.find((s) => s.value === p.webServer)?.note}
+        </div>
+      )}
       {p.serverNote && (
         <div className="-mt-1 text-[0.6875rem] leading-[1.5] text-rex-text-muted">{p.serverNote}</div>
       )}
@@ -1271,6 +1292,12 @@ function Step2(p: {
       {eolChoice && (
         <div className="-mt-1 rounded-md border border-status-warning-border bg-status-warning-bg px-2.5 py-1.5 text-[0.6875rem] leading-[1.5] text-status-warning-bright">
           {eolNote(eolChoice.minor, eolChoice.eolSince, { wordpress: p.isWordpress })}
+        </div>
+      )}
+
+      {gapChoice && (
+        <div className="-mt-1 rounded-md border border-status-warning-border bg-status-warning-bg px-2.5 py-1.5 text-[0.6875rem] leading-[1.5] text-status-warning-bright">
+          {gapChoice.note}
         </div>
       )}
 

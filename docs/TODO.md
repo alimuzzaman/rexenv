@@ -1,10 +1,32 @@
 # TODO — the single active-work file
 
 Everything open lives here, and ONLY open work lives here. Shipped rows move to the
-month's evidence log (`docs/archive/SHIPPED-2026-07.md`, `-08.md`, `-09.md`, `-10.md`, `-11.md`) with
+month's evidence log (`docs/archive/SHIPPED-2026-07.md`, `-08.md`, `-09.md`, `-10.md`, `-11.md`, `-12.md`) with
 `scripts/todo-reconcile.py` — the mechanical half; the judgement half is the
 `reconcile-todo` skill. Tick an item in the commit that does the work, with a one-line
 ✓ evidence note. `scripts/todo-reconcile.py --count` prints the open/ticked tally.
+
+**Reconciled 1 Dec 2026, before the 0.9.9 cut** (HEAD `d5267fbe`, v0.9.8 + 29 commits): 7 ticked blocks moved to
+`docs/archive/SHIPPED-2026-12.md` (Now 7 — the PostgreSQL self-build for macOS 13/14, the port-443 toast's log
+path, the refused IPv4 loopback beside a live edge, the edge service's log in the Logs tab, doctor's unreadable
+wire, the "All running" card under an edge toast, the PostgreSQL datadir across a tier move). The script's half
+only: of the open rows, just the PHP ones (the 19 Nov security release, 8.6 and its three follow-ups, FrankenPHP
+1.13.6) were re-read against the tree in this pass — the rest were last read on 15 Nov.
+
+**Reconciled 15 Nov 2026, second pass** (HEAD `c4b23391`, v0.9.7 + 23 commits): 2 ticked blocks moved to
+`docs/archive/SHIPPED-2026-11.md` (Now 2 — Start all under a foreign :443 holder, #970; the holder that took IPv4 :443
+before a live edge, #971). The judgement pass the first pass skipped, every open row read: shape 3 (narrative inside
+an open row) 1 — the macOS 13 floor row (50 lines of ✓ T0–T8) rewritten to its one open reason, the macOS 14 VM, its
+text moved to the archive ("Judgement moves"); a stale PLAN header (`PLAN-macos-13-floor.md` said T0–T6 landed; T8
+shipped as 0.8.7); the wp-cli row re-checked (still v2.12.0); the clean-Mac row's count of SMOKE's open rows re-run (152, was 119 on 7 Nov). Shapes 1, 2, 4: 0 found — shape 1 was checked by reading
+and three lookups (wp-cli's release, SMOKE's open-row count, ledger #772), not by a grep per row. Open after the
+pass: 30 rows.
+
+**Reconciled 15 Nov 2026** (HEAD `cb7e2426`, v0.9.7 + 20 commits): 2 ticked blocks moved to
+`docs/archive/SHIPPED-2026-11.md` (Now 2 — the Sites list and site page, `docs/PLAN-sites-ux.md` T1–T6, ledger
+#959–#968; the "Start & …" real-app runs, T7, #969). One stale PLAN header corrected (`PLAN-sites-ux.md` still said
+"BEING BUILT" and pointed at the row that moved). Shapes 1–4: not hunted in this pass — the 31 open rows were not
+re-read against the tree. Open after the pass: 31 rows.
 
 **Reconciled 7 Nov 2026, after 0.9.6** (HEAD `d93d3130`, v0.9.6 + 4 commits): the script found nothing ticked; the
 judgement pass found — shape 1 (open only on paper) 2: winget PR 437674 MERGED 30 Oct 2026 (as 0.9.5), and the Windows
@@ -158,18 +180,142 @@ Fourth reconcile; each has found the same shapes, so they are the checklist:
 
 - [x] **Build the Linux x86_64 Apache bundle with caching and compression modules** ✓ 1 Dec 2026.
   Clean Ubuntu 22.04 and 24.04 gates loaded all sixteen modules and exercised the six additions
-  through `.htaccess` on xspeed-dev (ledger #959).
+  through `.htaccess` on xspeed-dev (ledger #985).
 - [ ] **Publish and smoke-test the fork's Apache modules** (branch `xs/qa-server-modules`,
   `docs/research/qa-server-gaps.md` §4). The owner publishes `httpd-linux-xs1`. Run
   `linux_trees_check` against the published assets, the macOS smoke check for relinking and
   the one-time cache refresh, and the Windows smoke check for module loading.
-- [ ] **Build and pin Linux aarch64 Apache with the six additional modules** (ledger #959).
+- [ ] **Build and pin Linux aarch64 Apache with the six additional modules** (ledger #985).
   Build on a native aarch64 host, then run the same clean-container gates. Until then the
   config loads the ten modules in upstream's `httpd-linux-1` bundle.
 
+- [ ] **PHP's 17 Dec 2026 security release — pinned on all three OSes (rexenv#12, 21 Dec 2026) and offered to
+  installed apps by the three signed manifests; open for the release, the Windows runs and FrankenPHP.**
+  8.2.37 / 8.3.38 / 8.4.29 / 8.5.14 / 8.6.1 (GHSA-8w5p-3fr7-83xp's shell-escaping fix among them); 7.4.33 / 8.0.30
+  / 8.1.34 rebuilt from the `php-src-backports` heads of 18 Dec (the branches were rebased). ✓ built and published
+  (runtimes#69, 20 Dec 2026): macOS `php-8x-14`, Linux `php-8x-linux-5` — all seven versions in one release each —
+  `php-7.4.33-10`, and the Windows mirror `php-windows-legacy-5` (the publisher's 19 Dec rebuild; runtimes#61 was
+  that rebuild, and no install broke: 0.9.9 downloads `-4`). ✓ manifests (runtimes#70): `manifest.json` serial
+  15, `manifest-linux.json` 15, `manifest-windows.json` 16; the VM's installed app lists "PHP 8.3.38, PHP 8.6.1"
+  as pending updates. ✓ pinned: every digest equal to its release's `SHA256SUMS` and to a full download;
+  `manifest_sweep_check` PASS; Windows' VC++ floor is 14.52, read from 8.6.1's `php8.dll` PE header (8.6.0's was
+  14.51). ✓ run through the app's own provisioning (21 Dec 2026): on the dev Mac (arm64) `php_tools_check` on all
+  eight, `laravel_postgres_check` all green and `site_matrix_check` on all eight versions — every combination
+  passes (the Laravel rows on a second run: the machine's saved Composer GitHub token had expired, and the app
+  named it); on the Ubuntu 22.04 VM (aarch64) `php_tools_check` and `php_versions_check` on all eight and
+  `site_matrix_check` on 7.4.33, 8.3.38, 8.5.14 and 8.6.1, 36 combinations, all pass (binaries built in the
+  linux-check image, the VM's disk being too small to build). **Not run:** anything on Windows (the Dell was
+  unreachable), `laravel_postgres_check` on the VM (the installed stack held :15432 and `rex stop` waited on a
+  pkexec prompt; the matrix's Laravel × PostgreSQL rows ran there instead), an x86_64 host of either OS, and the
+  VC++ 14.52 floor on a real PC. **FrankenPHP still embeds 8.5.13** — the 17 Dec fixes need its own rebuild.
+
+- [x] **PHP's 19 Nov 2026 security release — shipped in 0.9.9 (published 1 Dec 2026) and offered to 0.9.8 by
+  the three signed manifests.** ✓ 1 Dec 2026 — A7's Windows half on the Dell over the LAN: `php_tools_check`
+  downloads all eight pinned versions (7.4.33 / 8.0.30 / 8.1.34 from the mirror) and each runs WP-CLI 2.12.0
+  and Composer 2.10.2; the upgraded install's three php-cgi groups moved to 8.2.36 / 8.3.37 / 8.4.28 by
+  themselves. FrankenPHP's move to 1.13.6 has its own row. ✓ A6: runtimes#67,
+  then `manifest.json` serial 14, `manifest-linux.json` 14, `manifest-windows.json` 15 — each carries 8.2.36,
+  8.3.37, 8.4.28 and 8.5.13 beside what it had; the rebuilt 7.4 / 8.0 / 8.1 (same version numbers) reach an
+  install only through 0.9.9's pins. ✓ A8: 0.9.9 published, `docs/PUBLISH-TESTING.md`; runtimes `PINS` follows. 8.2.36 / 8.3.37 / 8.4.28 / 8.5.13 fix five CVEs
+  (CVE-2026-129474 and -129496 are RCE; -129538 is php-cgi, the Windows pool's SAPI). ✓ pinned: macOS
+  `php-8x-12`, Linux `php-8x-linux-3`, 7.4.33 `php-7.4.33-9`, php.net's four Windows zips, and Windows
+  7.4.33 / 8.0.30 / 8.1.34 from our mirror `php-windows-legacy-4` with a licence archive each (ledger #980) —
+  every artifact hashed from our own download and equal to its release's `SHA256SUMS`. ✓ A7 on macOS and
+  Linux (1 Dec 2026): `site_matrix_check` — every site type on every engine, created, served, deleted — on all
+  eight pinned versions on the dev Mac (arm64, 72 combinations) and on 7.4.33, 8.3.37, 8.5.13 and 8.6.0 on the
+  Ubuntu 22.04 VM (aarch64, 36). Windows: only the 8.3.37 and 8.6.0 php-cgi groups ran on the Dell
+  (`windows_php_pool_check`) — 8.2.36, 8.4.28, 8.5.13 and the three mirrored versions were not downloaded
+  there (a ~28 KB/s uplink that day); their URLs and digests are `manifest_sweep_check`'s. Until 0.9.9 ships, a
+  0.9.8 Windows install is still refused 7.4, 8.0 and 8.1 on a fresh download. **FrankenPHP is NOT moved:**
+  0.9.9 ships FrankenPHP 1.13.3 / PHP 8.5.12; the tree moved to 1.13.6 / 8.5.13 on 2 Dec 2026 (the row below),
+  which reaches users with the next release. `docs/PLAN-php-86.md` §3 (Track A).
+- [ ] **PHP 8.6 — shipped in 0.9.9 (1 Dec 2026) and serving sites on all three OSes; open for what was not
+  looked at by eye (below) and the VC++ 14.44 banner on a Windows PC that has it.** ✓ B4: runtimes' publisher knows the minor (`php-8x-13`, `php-8x-linux-4`, `vs18`; runtimes#67) — no
+  document carries an 8.6 row until php.net ships 8.6.1, because a new minor only ever arrives in a release. macOS `php-8x-13`, Linux `php-8x-linux-4`, php.net's `vs18` zip on Windows, port 9786. It is offered
+  WITHOUT swoole, apcu and redis (macOS, Linux) and without imap (Windows), and says so wherever it is chosen
+  (ledger #981); Windows warns when the VC++ runtime is older than the 14.51 it needs (#982); no Xdebug. Measured
+  outside the app: the build's gates, WordPress 7.1.5 installing and serving on the macOS arm64 binary, the
+  Windows zip on the Dell. **Run through the app's own provisioning (1 Dec 2026, `site_matrix_check`):**
+  Blank PHP, WordPress and Laravel on MySQL, MariaDB and PostgreSQL, created, served and deleted on 8.6.0 —
+  on the dev Mac (arm64) and on the Ubuntu 22.04 VM (aarch64); WP-CLI 2.12.0 and Composer 2.10.2 run on it on
+  both (`php_tools_check`); on the Dell (Windows 10) the 8.6 php-cgi group starts and answers FastCGI on 9786
+  with all 25 extensions (`windows_php_pool_check`, `POOL_MINOR=8.6`). **Through the drafted 0.9.9 itself:** a WordPress site and a
+  Laravel + PostgreSQL site on 8.6 answer 200 as `PHP/8.6.0` behind the edge, nginx and the 9786 pool, on the
+  15.8 VM and the 22.04 VM; New Site's tag and sentence seen on the 15.8 VM (`docs/PUBLISH-TESTING.md`).
+  On the Dell, 0.9.9: the same two sites 200 as `PHP/8.6.0` through the php-cgi group, and the site page's
+  card reads "imap is not available on PHP 8.6 yet …". **Not run:** the Settings chip by eye on any OS, the
+  site card on macOS and Linux, New Site's sentence on Windows and Linux; the three UI places by eye on any OS (`docs/SMOKE-TEST.md`'s "PHP 8.6"
+  rows), an x86_64 host of either OS, and a site behind nginx + the 8.6 pool on :9786 (the matrix serves
+  through PHP's built-in server). `docs/PLAN-php-86.md` §4.
+- [ ] **PHP 8.6 lacks swoole, apcu and redis (macOS, Linux) and imap (Windows) — open until each has a release
+  for 8.6.** Re-check: apcu 5.1.29, redis 6.4.0 stable, a swoole release without the `>= 8.6` `#error`, a PECL
+  imap build for `vs18`. Each comes back in runtimes' `docs/bulk-modules-8.6.txt` (a rebuild, new tag) and
+  leaves `binaries::php_fpm_extension_gaps` / the Windows group's `DroppedFrom("8.6")` in the change that pins it.
+- [x] **`a_refused_v4_wire_alone_is_an_edge_that_is_not_up` failed once in the bar (1 Dec 2026) and passes alone.**
+  Its fixture binds `127.0.0.1:0`, drops the listener and expects nothing to answer that port; in a parallel
+  `cargo test --lib` run another test took the port in between, and the reading was `Unreadable`, not
+  `NoAnswer`. One red in the runs of that day, three greens alone, green on the rerun. The fix is a port nothing
+  else can be handed (hold a second, non-listening socket on it), not a retry.
+  ✓ 2 Dec 2026: the fixture (`refused_port`) is now the CLIENT end of a held loopback connection — nobody
+  listens there, and the ephemeral allocator skips it while it is bound. The "nothing else can bind it"
+  half turned out false on macOS: std's `TcpListener` sets `SO_REUSEADDR`, and an explicit bind of the held
+  port succeeded every run (an assertion of the opposite failed 3/3). So the fixture takes its own reading
+  and replaces a port that answers (≤5) — every claim assertion expects `false`, which a late listener also
+  gives, so only that reading could race. Plant: a listener put on the first port → "retried onto" a new
+  one, test green; `core::proxy` 25/25 three runs.
+- [x] **Did 0.9.8 on Windows offer the 19 Nov PHP patches from the signed manifest? No — and no Windows build
+  ever had: a bug, fixed 2 Dec 2026 (ledger #983).** The offer asked every OS for `php` AND `php-fpm`; the Windows
+  document has `php` rows only, so no patch was ever complete there. ✓ Re-asked on the Dell's published 0.9.8
+  (put back for §M): `rex status` "2 pending — Adminer 6.3.1, rexenv 0.9.9", Settings → Updates the same two rows,
+  8.3 on 8.3.36 with 8.3.37 in serial 15. Fixed: `VersionCatalog::php_newer_than` asks for `php` + the pool's
+  `catalog_name()`; L0 + plant; `php_offer_check` PASS on the dev Mac and on the Dell (four patches offered, the
+  old rule `None` for each). Ships with the next release; 0.9.9 on Windows still offers none — its pins already
+  carry the 19 Nov patches, so nothing is pending there until the next PHP release.
+- [x] **New Site's closed PHP select cuts 8.6's tag: it reads `8.6 — no swoo`** (15.8 VM, 0.9.9, 1 Dec 2026). The
+  open list and the amber sentence under the row are whole; the closed control is as wide as "8.3" needs. Three
+  columns share that row, so the fix is the tag's length or the grid, not a wider select.
+  ✓ 2 Dec 2026, both: the tag names the first gap and counts the rest (`8.6 — no swoole +2`, every name
+  still in core's sentence), and PHP / Web server / Database sit two to a row like Site name / Domain.
+  Measured, not eyeballed — `wk-checks/phpselect.js` sizes every option of every select in that grid in
+  the control's own font: thirds left 125px, and `7.4 — end of life` (141px) was cut too; the measure also
+  caught `OpenLiteSpeed (.htaccess + LSCache)` at 247px in a 164px control, so the New Site server select
+  now carries the short names and says what Apache / OpenLiteSpeed read under the fields (the Overview's
+  #924 rule). Plants: the 3-column grid → red (83px controls); the whole-list tag → red (231px).
+  `serverselect.js`, `newsite-live.js` green. WebKit only — the real webviews are SMOKE's 8.6 row.
+- [ ] **No Xdebug for PHP 8.6 — open until Xdebug 3.6.0 is stable** (`XdebugStatus::NoStableRelease`, checked
+  30 Nov 2026). Then: bottles for sonoma and the ventura-era tier, loaded into our 8.6 build, a row per tier.
+- [ ] **FrankenPHP 1.13.6 (PHP 8.5.13, the 19 Nov security release) is pinned on all four targets — open for
+  a FrankenPHP site served through an installed app on each OS, and for the release that carries it.** Owner
+  ruling 2 Dec 2026: 1.13.6, not upstream's 1.14.0 (PHP 8.6 embedded). Published from runtimes main
+  `9ccca6c` (PR #65): `frankenphp-1.13.6-1` (our Intel Mac build), `frankenphp-1.13.6-2` (upstream's macOS
+  arm64 + Linux, mirrored), `frankenphp-windows-2` (upstream's zip, mirrored) — immutable, digests equal to
+  full downloads. ✓ `manifest_sweep_check` PASS; `frankenphp_fetch` through the provider on the dev Mac
+  (arm64), the 22.04 VM (aarch64) and the Dell: "FrankenPHP v1.13.6 PHP 8.5.13 Caddy v2.11.9", licences
+  beside each (ledger #957). The Intel build's four failed runs and their fixes are in `core/binaries.rs`
+  beside the pins. ✓ **Through a built app at `3fecf9ab` on all three OSes (2 Dec 2026, ledger #957):** an
+  existing 0.9.9 FrankenPHP site moved from 8.5.12 to 8.5.13 at launch on macOS (15.8 VM) and Linux (22.04 VM);
+  on the Dell it moved on `rex site restart` (1.13.6 was pre-cached, row below); a new site on each answered
+  `PHP/8.5.13`. **Open for the release that carries it** — 0.9.9 users stay on 8.5.12 for FrankenPHP sites
+  until then.
+- [x] **The launch moves a running service onto a re-pinned binary only when THIS launch fetched it.** ✓ Fixed 2
+  Dec 2026 (ledger #984): `ServiceManager::running_off_pin` asks each running service which bytes it executes
+  and adds a survivor on another cached version to the move; L0 + plants; live on macOS, Linux and the Dell with
+  1.13.6 pre-cached — "frankenphp still runs another build than the cached 1.13.6 — moving it", every
+  FrankenPHP site 8.5.13, nothing else restarted, the next launch moving nothing.
+  `restart_onto_fetched` gets "only what really landed" — so a new pin already in the cache (a launch that
+  downloaded and quit before the restart, or a binary fetched by any other path) leaves the running service on
+  the old one until the user restarts it. Seen 2 Dec 2026 on the Dell: 1.13.6 pre-cached by a `frankenphp_fetch`
+  run, the dev build adopted `apw` / `fpw` on 1.13.3 and logged no move; macOS and Linux, fetching fresh, moved.
+  Fix shape: compare what each RUNNING service executes with what this build pins (the PHP pools already do —
+  `running_php_patches`), not what this launch downloaded.
 - [ ] **One update channel — open for the three SMOKE rows live per OS** ("Every kind of update is noticed the
   same way", "Settings → Updates installs every kind from one page", "Update all" — macOS, Windows, Linux). They need
-  a published `manifest.json` naming a PHP patch newer than the pin — no run has met one yet (0.9.6's §M, 6 Nov 2026,
+  a published `manifest.json` naming a PHP patch newer than the pin. **macOS met it 2 Dec 2026** (0.9.9's §M on
+  the 15.8 VM, the published 0.9.8: Settings → Updates listed PHP 8.3 8.3.36 → 8.3.37, PHP 8.4 8.4.27 → 8.4.28,
+  Adminer 6.3.0 → 6.3.1 and rexenv 0.9.9; **Update all** moved the 8.3 and 8.4 pools to new pids, then the app
+  swap, then the restart dialog; OK → 0.9.9 in ~2 s, the pill and `rex status` line gone). **Windows could not**
+  — no Windows build offered a PHP patch until ledger #983; the next release's draft is the first that can.
+  Linux 0.9.8 listed only rexenv (its 8.3.37 was already cached). Earlier: (0.9.6's §M, 6 Nov 2026,
   installed the app kind through Settings → Updates on all three OSes, the rexenv row only; the Adminer
   kind ran on Windows on the 0.9.1 release build, 24 Oct 2026 — pill → page → Install → gone; SMOKE's ◐ notes). The channel
   itself is BUILT (owner ask 23 Oct 2026; `docs/PLAN-unified-updates.md` T0–T7 + D1, ledger #901–#908, L0 + WebKit on
@@ -194,71 +340,37 @@ Fourth reconcile; each has found the same shapes, so they are the checklist:
   `.zip` clean (PUBLISH-TESTING §A 0.8.13). **Open for (1) only** — the owner's
   submission to Microsoft.
 
-- [ ] **macOS 13 floor — three tiers, T0–T6 landed, T7 RUN on a 13.6 VM and its in-place 15.8 upgrade (six real defects found and fixed; 14-VM left), T8 SHIPPED as 0.8.7** (owner ruled 23 Sep 2026):
-  macOS 15 stays the STANDARD (every feature, latest pins); the app also RUNS on 13 and 14
-  with a per-host pin set (`BinaryTier`, derived from the host every launch) and a
-  "needs macOS 14" refusal for PostgreSQL and PHP 8.0 on 13; self-builds
-  (`rexenv/runtimes`) flip refusals to pins later. Every `minos` measured both slices,
-  the pin set, the design and the task list T0–T8: `docs/PLAN-macos-13-floor.md` §6–§7.
-  Ship line is T0–T8; proof is a real 13 + 14 VM (T7), never `minos` alone.
-  ✓ **T0** 23 Sep 2026 — `BinaryTier` + `Platform::binary_tier()` (default `Standard`,
-  macOS override) + `install_tier` at launch; ledger #707; no consumer reads it yet.
-  ✓ **T1** 23 Sep 2026 — `PinSet` + `pins()`; the `*_VERSION` constants are private, so the
-  guard is the compiler (135 files migrated); every tier still answers the Standard set;
-  ledger #708.
-  ✓ **T2** 23 Sep 2026 — Legacy13/14 pin sets with digests (cloudflared 2025.4.0; MySQL
-  8.4.3/8.0.40 `macos14`; ventura blobs for Redis 8.2.1, MariaDB 12.0.2/11.4.8, httpd 2.4.65,
-  Xdebug 3.4.5 for 8.1–8.4, none loads for 8.5; PostgreSQL 16.4.0 on 14 only); `manifest_sweep_check` sweeps every tier;
-  `legacy_pins_check` resolves + runs each here; ledger #709.
-  ✓ **T3** 23 Sep 2026 — refusals: `php_minor_needs_macos` / `engine_needs_macos` (derived:
-  the lowest tier that offers it), ONE sentence from `words.rs`, listed-disabled on Settings /
-  Databases / New Site, the same words from `rex` and MCP through the core gates; ledger #710.
-  ✓ **T4** 23 Sep 2026 — `minimumSystemVersion` 13.0; `default_stack(tier)`; `macos_floor_check`
-  per tier (each stack ≤ its floor, stated == lowest); the onboarding legacy note
-  (`legacy_notice`, derived from the refusals); INSTALL / SMOKE (Legacy section) / RELEASING
-  (manifest floor must follow the conf) / PORTS / TESTING; ledger #433 re-shaped.
-  ✓ **T5** 23 Sep 2026 — catalog `minMacos`: a legacy host is offered only an entry that
-  declares a floor it meets (undeclared = not offered there; Standard takes all); both
-  accessors gate; runtimes' publisher emits it from `vtool` (runtimes `05220a5`, pushed);
-  **serial 7 published 23 Sep 2026** — `minMacos: "12.0"` on all 20 PHP entries; ledger #711.
-  ✓ **T6** 23 Sep 2026 — `legacy_upgrade_check` (network tier): MySQL 8.4.3→8.4.6, 8.0.40→8.0.44,
-  MariaDB 12.0.2→12.3.2 (default→default, one `mariadb/data`), 11.4.8→11.4.12 — legacy writes,
-  standard reads, same datadir; ALL PASS here; ledger #712.
-  ◐ **T7** 23 Sep 2026, clean macOS 13.6 VM over ssh + `rex`: the first build ABORTED at launch
-  (`NSApplication.activate` is 14+ — ledger #713, gated by `respondsToSelector:`), and
-  `rex db versions --set postgres` said the platform sentence (a second copy of the engine
-  gate — folded into `DbEngine::ensure_available_on`, #710). With both fixed: legacy pins
-  offered and RUN (mysql-8.4.3, nginx, php-fpm 8.3 + the 3.4.5 Xdebug pool, Caddy, Mailpit),
-  a Blank-PHP, a WordPress and a Laravel site were created and served HTTPS 200, both refusals
-  say the tier sentence, the app swap adopted the running services. Eyes-on (JXA clicks +
-  screenshots) the same day: onboarding legacy note, the branded keychain prompt, muted
-  PostgreSQL row, New Site's tier note, the 8.0 chip — all as designed after two TSX fixes
-  found there (a PDO note firing beside the tier note; 8.0 appended out of order); a public
-  share ran on **cloudflared 2025.4.0** and answered 200 from the host. With CLT installed on
-  the VM: Apache 2.4.65 served, MariaDB 12.0.2 ran; **Redis 8.2.1 died on the session's
-  `LANG=C.UTF-8`** (a locale macOS 13 lacks) — fixed by spawning with `LC_ALL=C` (#714).
-  **The in-place upgrade to 15 ran the same day** (that VM, `startosinstall` to 15.8): MySQL
-  8.4.6 / MariaDB 12.3.2 / Redis 8.8.0 came up on the datadirs the legacy pins wrote, markers
-  and rows intact, PostgreSQL and PHP 8.0 ordinary rows — and it found the `DnsMode::Down`
-  latch (#442 leg 4). **Still open:** the macOS **14** VM. `docs/SMOKE-TEST.md` "macOS 13 and 14".
-  ✓ **T8** 23 Sep 2026 — 0.8.7 published (`docs/PUBLISH-TESTING.md` §A 0.8.7): tap release +
-  cask `:ventura`, app-manifest serial 13, source `34bd0d7e`. The row stays open for the 14 VM
-  and for §6.6's self-build follow-ups, listed below it.
-- [ ] **PostgreSQL self-build for macOS 13/14** (`docs/PLAN-macos-13-floor.md` §6.6 rule 3, item 1
-  — opened at T8, 23 Sep 2026). Both slices, `MACOSX_DEPLOYMENT_TARGET=13.0`, in `rexenv/runtimes`
-  on the nginx recipe; ships as a Legacy13/Legacy14 pin and flips the "Needs macOS 14/15" refusal
-  on the Databases page, New Site and `rex db versions`. Items 2 (PHP 8.0 — blocked on
-  static-php-cli's x86_64 abort) and 3 (Redis/MariaDB/httpd — the Intel bottle row) stay where
-  §6.6 leaves them.
+- [ ] **macOS 13 floor — open: the macOS 14 VM run** (`docs/SMOKE-TEST.md` "macOS 13 and 14"). Everything else
+  landed 23 Sep 2026 and shipped as 0.8.7: three tiers (`BinaryTier`, a pin set per host, "needs macOS 14" refusals
+  for PostgreSQL and PHP 8.0 on 13), T0–T6 and T8, and T7 RUN on a clean 13.6 VM and its in-place 15.8 upgrade (six
+  real defects found and fixed) — ledger #707–#714. The proof is a real VM, never `minos` alone, and no 14 VM has
+  run it. Plan: `docs/PLAN-macos-13-floor.md` §6–§7; the T0–T8 log moved to `docs/archive/SHIPPED-2026-11.md`
+  ("Judgement moves — reconcile of 15 Nov 2026"). §6.6's self-build follow-ups are the rows below.
+- [ ] **Start all probes the edge's port ONCE, right after its admin socket answers** — not measured
+  as a fault. Caddy opens the admin socket before it binds `:443` (3 ms apart in a user's log, 16 Nov
+  2026), so a slow bind could read as "nothing is answering" for one probe; no sighting. #978 raises
+  the cost of a false one (the row flips at once; the watchdog flips it back within a poll). If it
+  is ever seen: `verify_edge_wire` re-reads a refusal once after a short wait before believing it.
+- [ ] **The edge daemon's log opens every start with two harmless errors** (macOS: `$HOME is not
+  defined` → `mkdir caddy: read-only file system`, `could not clean default/global storage`). They
+  are why a log tail was NOT added to the no-answer toast (#974). Fixing them means changing the
+  launcher, and a changed launcher is a privileged reinstall for every Mac — not worth it for noise;
+  fold it into the next change that has to touch the launcher anyway.
+- [ ] **A user's Mac refused `127.0.0.1:443` beside a healthy edge** (0.9.8, macOS 26.5.2, Apple
+  silicon, 16 Nov 2026; 11 sites, all made in rexenv). Start all: "nothing is answering port 443 —
+  rexenv's edge did not come up", no site loaded, a reboot cleared it. Their `caddy-start.log` for the
+  window shows the edge starting in 3 ms with `server running` on `:443`, no bind error, no crash
+  loop; after the reboot `lsof` shows the usual dual-stack `IPv6 *:443`. So the edge was up and IPv4
+  loopback did not reach it. UNEXPLAINED. Suspected, no evidence: a `pf` rule / VPN / network filter
+  on the machine. Asked of the user: when the toast appeared, `logs/rexenv.log` + `logs/health.log`,
+  the whole `caddy-start.log`, what VPN/firewall/dev tools are installed, and — on a repeat, BEFORE
+  rebooting — `nc -vz 127.0.0.1 443`, `nc -vz ::1 443`, `sudo pfctl -s info`, `sudo pfctl -s nat`.
+  **19 Nov 2026:** a `pf` rule (`block return … to 127.0.0.1 port 443`) on the 15.8 VM gives 0.9.8
+  this user's sentence word for word beside a listening edge — the CLASS is reproduced, their cause is
+  still not known. What rexenv says in that state is fixed (#975); this row stays for the cause.
 - [ ] **Windows: PHP's own curl has no CA bundle** — a plugin's bare `curl_init("https://…")` to a
   public host fails certificate verification (nothing sets `curl.cainfo`/`openssl.cafile`). Needs a
   pinned CA bundle shipped as an artifact. Owner ruled "not now" (Windows launch row).
-- [ ] **winget: 0.9.6 PR 473110 waits for a moderator** — RELEASING step 9's winget manifest was missed at 0.9.6's
-  publish (found by the 7 Nov 2026 reconcile) and run the same day: `./scripts/winget-manifest.sh 0.9.6` (sha256
-  `11C24E94…0323`, equal to the release asset's API digest), `winget validate` on the Dell → "Manifest validation
-  succeeded", https://github.com/microsoft/winget-pkgs/pull/473110 opened (owner's go). Nothing to do from here but
-  watch it merge; winget offers 0.9.5 until then.
-
 - [ ] **Windows: WebView2's `downloadBootstrapper` on a PC without WebView2** — never run: every test
   machine already has WebView2. Open: that the per-user installer fetches it without an admin
   prompt. Also open from SMOKE § Windows: a run with Smart App Control ON.
@@ -285,6 +397,12 @@ Fourth reconcile; each has found the same shapes, so they are the checklist:
     cleanup time, and a per-domain file you must already suspect. What was missing is the
     line at START, which is the one a reader finds without knowing anything — hence the fix
     above rather than the "no trail at all" the row asserted.
+  - **10 Nov 2026 — a second log hole, closed.** The dev Mac's `rexenv.log` had 30 share
+    start lines and 29 ends: `mstest.rex` (1 Sep) and `bl.rex` (5 Sep) never closed. Both
+    times the app was killed and relaunched; the tunnel guard stopped cloudflared without
+    a logger and the launch sweep cleared the dead-pid record in silence. The sweep now
+    writes the closing line (#430). Every other start since 30 Aug has its end — no
+    unbidden share has recurred.
   - [ ] The diagnosis itself stays open: nothing yet explains a share running that no
     session started. With the start line in place, a recurrence is answerable from
     `rexenv.log` alone — which is what makes waiting for one reasonable instead of guessing.
@@ -302,6 +420,9 @@ Fourth reconcile; each has found the same shapes, so they are the checklist:
 
 - [ ] **Radicle-hosted repos are unverified** — same code path as the Bedrock clone that
   was verified and found broken, no live project to hand.
+  **10 Nov 2026:** Radicle is Roots' paid starter kit — there is no public repo
+  (`gh repo view roots/radicle` does not resolve) — so the proof needs a licence or a user
+  who has one; nothing here can run it.
 - [ ] **Why that `rex` instance went deaf was never diagnosed** — the evidence died with
   the pid. Reproduce before blaming App Translocation.
 
@@ -413,7 +534,7 @@ nobody can see from the list is indistinguishable from a gate nobody ran.
   relaunchers on the 15.8 VM (PUBLISH-TESTING §M 0.8.12 / §A 0.8.13).
 - [ ] **Release 5.4 — clean-Mac smoke test** (`docs/SMOKE-TEST.md`): cold runs on a clean
   macOS 15.6.1 VM (18 Sep 2026) and a clean 15.8 VM (23 Sep, 0.8.7) since the 10 Jul first
-  pass. Open for the main body's own `- [ ]` rows (119 on 7 Nov 2026; SMOKE-TEST says how to list
+  pass. Open for the main body's own `- [ ]` rows (152 on 15 Nov 2026, 119 on 7 Nov; SMOKE-TEST says how to list
   them — the hand-written "Still open on macOS" summary was retired that day, three of its items stale) —
   including what the 23 Sep pass did not reach: multisite (convert included), tunnels, WordPress
   Manager, Git assets, the MCP parity steps — and the TLD v1 Done-when list
@@ -430,8 +551,9 @@ nobody can see from the list is indistinguishable from a gate nobody ran.
   `docs/CLI-ROADMAP.md`'s live-run record; `php install` ran on the Linux VM 24 Sep and on the Win11 VM
   9 Oct. ✓ **7 Nov 2026, the Dell:** `php uninstall`, `php settings set`, `db versions --set`, `site
   server/domain/move`, `mail clear` and `site restart`'s backend outcome all RUN (CLI-ROADMAP's record; the
-  move found and fixed #953). Still owed: CLI-ROADMAP's `tld --remove` real-removal leg (UAC — the owner's)
-  and `site restart`'s refusal outcome.)
+  move found and fixed #953). Still owed: CLI-ROADMAP's `tld --remove` real-removal leg (UAC — the owner's).
+  ✓ **16 Nov 2026:** `site restart`'s refusal outcome RUN on macOS — `site_restart_refusal_check` (sandbox tier,
+  plant-proven ×2, ledger #444).)
   `site create --starter-db` (**RUN 3 Sep 2026** — the seed is real: table
   `starter_items`, a `db.php`, the page renders "connected" and one row) —
   plus the packaged-GUI walks still noted inside their shipped entries: MariaDB
@@ -517,6 +639,10 @@ nobody can see from the list is indistinguishable from a gate nobody ran.
   **Re-checked 6 Oct 2026:** latest release still v2.12.0 (2025-05-07; `gh api …/releases`), so
   still nothing to bump — and moved here from "Now": the work waits on an upstream release, not
   on anything rexenv can do. Re-check when a wp-cli release appears.
+  **Re-checked 15 Nov 2026:** still v2.12.0 (2025-05-07; `gh api repos/wp-cli/wp-cli/releases/latest`).
+  **On PHP 8.6 (30 Nov 2026, `docs/PLAN-php-86.md` §5):** the same phar prints two deprecations on every
+  command — `spl_object_hash() is deprecated since 8.6` beside the `case …;` one. It works; 8.6 makes the noise
+  louder, so this row is owed a re-check before 8.6 ships (B3).
 - [ ] ⚠ **Homebrew publishes NO Intel macOS bottle for `redis` or `mariadb` any more**
   (found 23 Sep 2026 while walking ghcr for `docs/PLAN-macos-13-floor.md`: `formulae.brew.sh`
   lists only `arm64_*` + Linux for redis 8.10.2 and mariadb 13.0.2; `mariadb@11.4`,

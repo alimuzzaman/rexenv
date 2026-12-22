@@ -101,7 +101,7 @@ fn start_inputs(
     let db_versions = crate::core::db::DbEngine::ALL
         .into_iter()
         .filter(|e| e.available())
-        .map(|e| (e, e.effective_version(&conn)))
+        .map(|e| (e, e.effective_version(state.platform.as_ref(), &conn)))
         .collect::<std::collections::HashMap<_, _>>();
     // The user's Update choices, already floored by the pin. Snapshotted with
     // everything else so the pool manager is handed one consistent view and never
@@ -268,6 +268,22 @@ async fn verify_edge_wire(state: &AppState) -> Result<()> {
     if wire == core::proxy::EdgeWire::Ours {
         return Ok(());
     }
+    // Unreadable on IPv4 while OUR marker answers IPv6: a program holds the port's IPv4 side beside
+    // a live edge — not a busy machine, and Start all again rebuilds nothing (#971).
+    if core::proxy::v4_taken_beside_our_edge(core::adminer::ADMINER_HOST, https, reading).await {
+        let supervisor = state.platform.supervisor();
+        let said = core::proxy::v4_holder_sentence(
+            https,
+            supervisor.port_conflict_help(https, false),
+            supervisor.port_listeners_command(https),
+        );
+        return edge_not_serving(state, said).await;
+    }
+    // Refused on IPv4 while OUR marker answers IPv6: the edge IS up, and Start all again rebuilds
+    // nothing — not "the edge did not come up" (#975).
+    if core::proxy::v4_refused_beside_our_edge(core::adminer::ADMINER_HOST, https, reading).await {
+        return edge_not_serving(state, core::proxy::v4_refused_sentence(https)).await;
+    }
     if reading == core::proxy::WireReading::Unreadable {
         return Err(Error::Other(format!(
             "services started, but rexenv's edge has not answered port {https} yet — the machine is \
@@ -281,13 +297,18 @@ async fn verify_edge_wire(state: &AppState) -> Result<()> {
     // for a program that is not running, in the one situation where the thing
     // that failed is ours. Different problem, different fix.
     if wire == core::proxy::EdgeWire::NoAnswer {
-        return Err(Error::Other(
-            format!(
-                "services started, but nothing is answering port {https} — rexenv's edge did not come \
-                 up. Nothing else is holding the port, so this is ours to fix: check the edge log \
-                 (Services → Caddy → Logs), then Start all again."
-            ),
-        ));
+        // The path of the file THIS edge writes — never a UI tab: the Logs tab shows the child
+        // edge's file only, and a supervised edge's output is somewhere else (ledger #974).
+        let log = {
+            let mgr = state.services.lock().await;
+            mgr.edge_log_path(state.platform.as_ref())
+        };
+        let said = format!(
+            "services started, but nothing is answering port {https} — rexenv's edge did not come \
+             up. Nothing else is holding the port, so this is ours to fix: Start all again, and if \
+             it repeats the edge's own log has the reason — {log}"
+        );
+        return edge_not_serving(state, said).await;
     }
     let help = state
         .platform
@@ -303,11 +324,23 @@ async fn verify_edge_wire(state: &AppState) -> Result<()> {
     // (lib/toast.ts toastBackendError) — supervisor-aware, so it QUITS a managed
     // app instead of killing a worker its supervisor would respawn.
     let fix = help.free_command.filter(|_| named).map(|c| format!("\n$ {c}")).unwrap_or_default();
-    Err(Error::Other(format!(
+    let said = format!(
         "services are running, but {holder} answers port {https} in front of rexenv — \
          sites cannot load until you quit {quit} (then Start all again, or just \
          wait: rexenv re-checks automatically).{fix}"
-    )))
+    );
+    edge_not_serving(state, said).await
+}
+
+/// The wire gate's refusal for a reading that is NOT a slow probe: the edge's row stops saying
+/// "running" in the same breath as the error, and the health log gets the line (ledger #978).
+/// Before it the gate only returned the sentence — the watchdog marked the edge blocked two
+/// polls later, so for ~20 s the card read "All running" under a toast saying no site loads
+/// (a user's screenshot, 0.9.8, 16 Nov 2026; measured on the 15.8 VM, 19 Nov: toast, then
+/// `[edge-blocked]` ~20 s after). An unreadable probe is left to the watchdog's slow count.
+async fn edge_not_serving(state: &AppState, said: String) -> Result<()> {
+    state.services.lock().await.block_edge_now(state.platform.as_ref(), &said);
+    Err(Error::Other(said))
 }
 
 /// Stop the shared stack.
@@ -409,31 +442,42 @@ pub async fn launch_refetch_stack(state: &AppState) {
         &adminer_version,
     );
     let wanted = core::downloads::launch_refetch(&plan, |n| core::binaries::has_any_cache(platform, n));
-    if wanted.is_empty() {
-        sweep_asides(platform);
-        return;
-    }
-    let names: Vec<String> = wanted.iter().map(|b| format!("{} {}", b.name, b.version)).collect();
-    log::info!("launch: fetching what this build moved or re-pinned: {}", names.join(", "));
-    if let Err(e) = core::downloads::prefetch(platform, "Update binaries", &wanted).await {
-        log::warn!("launch: part of the binary re-fetch failed: {e}");
+    if !wanted.is_empty() {
+        let names: Vec<String> = wanted.iter().map(|b| format!("{} {}", b.name, b.version)).collect();
+        log::info!("launch: fetching what this build moved or re-pinned: {}", names.join(", "));
+        if let Err(e) = core::downloads::prefetch(platform, "Update binaries", &wanted).await {
+            log::warn!("launch: part of the binary re-fetch failed: {e}");
+        }
     }
     // Only what really landed: a restart over an uncached item would download under the lock.
-    let fetched: Vec<_> =
+    let mut moving: Vec<_> =
         wanted.into_iter().filter(|b| core::binaries::is_cached(platform, &b.name, &b.version)).collect();
-    if fetched.is_empty() {
+    // …plus what was ALREADY cached while a survivor still runs another version of it — the
+    // move must not depend on whether THIS launch was the one that downloaded the pin
+    // (`ServiceManager::running_off_pin`). Read under the lock, no wait inside it.
+    let off_pin = {
+        let mgr = state.services.lock().await;
+        mgr.running_off_pin(platform, &plan)
+    };
+    for b in off_pin {
+        if !moving.iter().any(|m| m.name == b.name) {
+            log::info!("launch: {} still runs another build than the cached {} — moving it", b.name, b.version);
+            moving.push(b);
+        }
+    }
+    if moving.is_empty() {
         sweep_asides(platform);
         return;
     }
     let (checks, notes) = {
         let mut mgr = state.services.lock().await;
-        mgr.restart_onto_fetched(platform, &state.ca, &sites, &fetched).await
+        mgr.restart_onto_fetched(platform, &state.ca, &sites, &moving).await
     };
     for note in &notes {
         log::info!("launch: {note}");
     }
     match core::service_manager::await_ready(checks).await {
-        Ok(()) => log::info!("launch: running services moved onto the fetched binaries"),
+        Ok(()) => log::info!("launch: running services moved onto this build's binaries"),
         Err(e) => log::warn!("launch: a service restarted onto its new binary did not become ready: {e}"),
     }
     sweep_asides(platform);

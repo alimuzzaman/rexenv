@@ -103,6 +103,236 @@ strips exactly one component and both other shapes produce a broken install.
 If it fails, do not publish: the dmg would install fine and every in-app update from it
 would break.
 
+## A) ✅ 0.9.9 — PUBLISHED 1 Dec 2026 — §A0, the 15.8 VM, the deb (22.04 VM), the setup.exe (Dell), Defender, the six descriptors, cask and apt green · winget submitted · §M on all three and the cask audit green 2 Dec
+
+**Run 46643884031, source `b9ead3f2` (tag `v0.9.9`), every lane green first time, 16 assets.**
+setup.exe `4a01e669…`, zip `c99dc8fc…`, arm64 deb `bee7b8a1…`, amd64 deb `f9517273…`, dmg `d9be16bc…`, app.tar.gz
+`d563c472…`; each passed its `.sha256`. `verify-full` on the bump: verify green (windows-check and linux-check ran), the
+sandbox tier green, wk-checks ALL PASS, first run.
+What 0.9.9 changes: php.net's 19 Nov 2026 security release on every OS (8.2.36 / 8.3.37 / 8.4.28 / 8.5.13, and 7.4.33 /
+8.0.30 / 8.1.34 rebuilt with the backports); Windows 7.4 / 8.0 / 8.1 from our own mirror (#980); PHP 8.6.0 with its
+missing extensions named (#981) and the VC++ 14.51 rule (#982); the PostgreSQL self-build for macOS 13/14 and the
+datadir across a tier move (#979); the edge-wire fixes (#975–#978); the edge service's log in the Logs tab; Composer's
+refused-token message.
+**What an update does to running PHP, seen on all three:** at its first launch 0.9.9 fetches each running minor's new
+build and THEN restarts that pool — the old pool serves until the bytes are there. On the two VMs that took seconds;
+on the Dell, behind a ~28 KB/s uplink that day, the three groups were still on 8.2.35 / 8.3.36 / 8.4.27 minutes after
+the install with 8.2.36 downloading, the sites answering meanwhile; about 80 minutes later the three groups ran
+8.2.36, 8.3.37 and 8.4.28 (read off the php-cgi processes' paths) with nobody touching the machine.
+**Defender ✅ on the Dell, signatures `1.463.555.0`:** "found no threats" for the setup.exe AND the zip, exit 0.
+**Windows ✅ on the Dell (through the tunnel), over the installed 0.9.8 with its stack started first:** `setup.exe /S`
+from the desktop session → the exe 0.9.9; `rex 0.9.9 (b9ead3f) · app rexenv 0.9.9 (b9ead3f)`; **every pid `rex status`
+names is the one it named before the install** (MySQL, three PHP-CGI groups, both FrankenPHP sites, Nginx, Caddy,
+Mailpit); `apw`, `fpw`, `smoke1w`, `gitw`, `w7check`, `l14w` 200. `conv71w` 503 right after the relaunch and 200 an hour later, with `apw`,
+`smoke1w`, `w7check` and `l14w` — **it was not read before the install** (the SSH session dropped mid-script and took
+the "before" line with it), so what the 503 was is not known.
+The installer's exit code was not read. **PHP 8.6 through the app, after the publish, over the LAN (192.168.0.107,
+the uplink back to ~435 KB/s):** `rex php install 8.6`; `w86w.rex` (WordPress, MySQL) and `lv86w.rex` (Laravel,
+PostgreSQL) → both 200, `X-Powered-By: PHP/8.6.0`, `wp-login.php` 200, the php-cgi group on 9786, `php -m` with
+pdo_pgsql and without imap. The first `lv86w.rex` create failed, and not on PHP: the Dell's GLOBAL Composer config
+carries `dealerdirect/phpcodesniffer-composer-installer`, a plugin Composer blocks until it is allowed or refused —
+rexenv named it; it was set to `false` there (`composer global config --no-plugins allow-plugins.… false`) and the
+site created. **By eye:** the site page's Environment card carries "imap is not available on PHP 8.6 yet — it has no
+release that works on it. …" and its PHP select reads `8.6 — no imap`. **Not run there:** the VC++ banner on a PC with
+14.44 (the Dell has 14.52).
+**§A0 ✅ by hand on the dmg:** `rexenv` and `rex` both `x86_64 arm64`; `Dist_Archive_Command` ×5 in EACH slice of
+`rexenv`; `minos 13.0` both; `codesign --verify --deep --strict` valid; Info.plist `0.9.9`.
+**§A ✅ on the 15.8 VM, from the PUBLISHED 0.9.8 (put back over the dev build it carried), stack started first:**
+`conv71`, `gitp`, `wtp`, `l14vm`, `sm763`, `php74`, `smoke-pg`, `smoke1` 200 (`smoke-lv` 503 — "Stopped by you", before
+and after); app quit; the new app over `/Applications` (ditto to a temp, `mv`) with a synthetic quarantine (`spctl`:
+rejected) → `xattr -rd` → `rex 0.9.9 (b9ead3f) · app rexenv 0.9.9 (b9ead3f)`; MySQL, PostgreSQL, Nginx and Mailpit
+keep their pids; the 7.4, 8.3 and 8.4 pools come back on the new builds (8.3.37, 8.4.28 read off the masters'
+executables); the same eight sites 200; `rex doctor` "Edge answering as rexenv on :443". **The Gatekeeper sheet itself
+was not clicked through this time** (the quarantine was removed by `xattr`, as a user is told to). **PHP 8.6 through
+the app:** `rex php install 8.6`; `w86m.rex` (WordPress, MySQL) and `lv86m.rex` (Laravel, PostgreSQL) created by `rex
+site create --php 8.6` → both 200 over HTTPS, `x-powered-by: PHP/8.6.0`, `wp-login.php` 200, the pool on 9786; `php -m`
+has imagick and pdo_pgsql and none of swoole, apcu, redis. **By eye:** New Site's PHP select lists `8.6 — no swoole,
+apcu, redis`, and choosing it puts the full sentence in an amber box under the row. The CLOSED select cuts the tag to
+`8.6 — no swoo` at that width (TODO row).
+**Linux ✅ on the 22.04 arm64 VM (192.168.64.7), over 0.9.8 (the 0.9.8 binaries put back over the dev build), stack
+running:** `dpkg -i` → 0.9.9, **21/21 service pids KEPT**; the 0.9.8 app ended by exact pid, 0.9.9 relaunched from the
+GNOME shell → `rex 0.9.9 (b9ead3f) · app rexenv 0.9.9 (b9ead3f)`, 18/21 — the three that changed are the 7.4 pool,
+restarted on the rebuilt 7.4.33 (`built: Nov 30 2026`); `conv71l`, `l16lx`, `gitl` 200 before and after (`wtl`,
+`feature-x.wtl` 403 and `lv`, `lm` 404 before and after — the fixture rot 0.9.8's run named). **PHP 8.6 through the
+app:** `w86.rex` (WordPress, MySQL) and `lv86.rex` (Laravel, PostgreSQL) → both 200, `x-powered-by: PHP/8.6.0`, the pool
+on 9786, the same `php -m` answer.
+**The signed PHP manifests, read by the PUBLISHED 0.9.8 before the upgrade:** `rex status` on the 15.8 VM "3 pending —
+PHP 8.3.37, PHP 8.4.28, Adminer 6.3.1", on the 22.04 VM "2 pending — PHP 8.3.37, Adminer 6.3.1"; the Dell's 0.9.8
+showed only Adminer 6.3.1 — its PHP rows were not looked into. (2 Dec: a bug — no Windows build had ever offered a
+PHP patch; ledger #983, below.)
+**Not run on this draft:** the AppImage, the x86_64 Linux lane's artefacts, §M (the in-app update — it needs the
+published descriptors), the 24.04 server through apt, the Settings chip and the site page's Environment card by eye.
+**Left on the machines:** `w86m.rex` / `lv86m.rex` on the 15.8 VM, `w86.rex` / `lv86.rex` on the 22.04 VM; both VMs and
+the Dell now run 0.9.9 (the draft's bytes are the published ones).
+**Published by the owner 1 Dec 2026 13:34 UTC.** `Release published` green; the tap's Update cask, Install scripts and
+Notify the website green; cask `0.9.9`, sha256 `d9be16bc…` equal to the dmg's digest. The six descriptors (runtimes
+runs 46658224253, 46658329436, 46658402437, 46658487261, 46658590451, 46658678817, each approved) →
+`check-app-manifest.sh` all green, the words passed as separate arguments: macOS serial 30, Windows 25, Linux deb /
+AppImage × x86_64 / aarch64 16. **apt failed first:** run 46658856591 died at `build-site.sh` line 75, `apt-ftparchive:
+command not found` — `ubuntu-latest` no longer carries apt-utils, and `check-apt-repo.sh` said the repository lagged
+at 0.9.8. rexenv/apt#1 installs it when the command is missing; run 46659219536 → `check-apt-repo.sh` all green, amd64
+and arm64 0.9.9. runtimes' `PINS` moved to 0.9.9's patches afterwards.
+**winget (2 Dec 2026):** rendered from the published setup.exe (`4A01E669…`, the asset's API digest the same),
+`winget validate` on the Dell "Manifest validation succeeded", microsoft/winget-pkgs#494858 — open, not merged (0.9.8's
+#481040 merged 15 Nov). The branch is cut from the fork's own master: `gh repo sync` of the fork is refused without
+the `workflow` scope.
+
+**§M — the update itself, 0.9.8 → 0.9.9 in-app, 2 Dec 2026, on all three (each machine put back on the PUBLISHED
+0.9.8 first, stack running):**
+- **Linux, the 22.04 arm64 VM:** the 0.9.8 deb (`a16651a6…`) through `apt-get install --allow-downgrades`, launched
+  from GNOME. The log "0.9.9 can be installed (serial 16, 17039448 bytes)"; Settings → Updates showed the rexenv row
+  only (8.3.37 and Adminer 6.3.1 were already cached). Install → the polkit prompt → `swapped to 0.9.9 (RenamePair)` →
+  OK → "rexenv is now 0.9.9 (updated from 0.9.8)", "adopted 8". Every pid kept but PHP 7.4's — restarted twice, each
+  version pinning a different 7.4.33 build, by design. `conv71l`, `gitl`, `try.gitl`, `lv86`, `w86` 200; `lm` 404
+  (its folder emptied by the 16 Oct rsync, as before).
+- **macOS, the 15.8 VM:** the official 0.9.8 `.app.tar.gz` (`aea2fe4e…`) swapped in. **0.9.8 deleted the newer
+  8.3.37 / 8.4.28 caches at launch** (its outdated-cache sweep reads its own pins — a downgrade's effect, not an
+  update's) and then offered four rows: PHP 8.3 8.3.36 → 8.3.37, PHP 8.4 8.4.27 → 8.4.28, Adminer 6.3.0 → 6.3.1,
+  rexenv 0.9.9 (31.3 MB). **Update all:** the 8.3 and 8.4 pools on new pids, then `swapped to 0.9.9 (AtomicSwap)`,
+  then the restart dialog; OK → 0.9.9 in ~2 s, "updated from 0.9.8", "adopted 7", the `rex status` update line gone;
+  MySQL, PostgreSQL and Mailpit kept their pids. After `rex start` all 10 sites 200 — 8.3 sites `PHP/8.3.37`,
+  `php74` 7.4.33, `w86m` / `lv86m` 8.6.0. One health line during the swap: "DNS resolver agent was not answering;
+  kicked it". Under 0.9.8 nginx sat idle on "no pinned PHP build for 8.6" — 0.9.8 does not know 8.6.
+- **Windows, the Dell (Windows 10 22H2):** the published 0.9.8 setup.exe over 0.9.9. Settings → Updates: Adminer
+  6.3.0 → 6.3.1 and rexenv 0.9.8 → 0.9.9 · 15.0 MB, **no PHP row** although serial 15 carries 8.3.37 for an 8.3 on
+  8.3.36 — the bug (ledger #983, fixed for the next release). **Update all (2)** → `Apps & Features now reads 0.9.9`,
+  `swapped to 0.9.9 (RenamePair)`, the "rexenv 0.9.9 is installed" dialog; OK → reopened, "updated from 0.9.8",
+  "adopted 11"; **60/60 service pids kept** across the swap. Then the launch moved the groups by itself, one minor at a
+  time: 8.2 → 8.2.36 (17:34), 8.3 → 8.3.37 (downloaded, 17:37), 8.4 → 8.4.28 (17:39), then "removed outdated binary
+  cache" for 8.2.35 / 8.3.36 / 8.4.27. `rex php` no "serving" notes left; `conv71w`, `gitw`, `l14w`, `smoke1w`
+  200 `PHP/8.3.37`, `w7check` 200 `PHP/8.2.36` (a 502 while its group restarted), `apw` / `fpw` 200 `PHP/8.5.12`
+  (FrankenPHP 1.13.3, 0.9.9's pin), `lv86w` / `w86w` 200 `PHP/8.6.0`.
+
+**`brew audit --cask --online rexenv/tap/rexenv` (2 Dec 2026, the 15.8 VM, Homebrew 7.0.9): exit 0, no finding** —
+the dev Mac refuses ("CLT does not support macOS 27"), so the VM is where it runs.
+
+**Open:** winget#494858's merge.
+
+## A) ✅ 0.9.8 — PUBLISHED 15 Nov 2026 — §A0, §A (15.8 VM), the deb (22.04 VM), the setup.exe (Dell), Defender, the six descriptors, cask and apt green · winget submitted · §M and the cask audit open
+
+**Run 43713376367, source `a1312cd1` (tag `v0.9.8`), every lane green first time, 16 assets.**
+setup.exe `ff8bf4fb…`, zip `980655e7…`, arm64 deb `a16651a6…`, dmg `4cf72867…`, app.tar.gz `aea2fe4e…`; each passed its
+`.sha256`. `verify-full` on the bump: verify green (windows-check and linux-check ran), the sandbox tier green, wk-checks
+ALL PASS, first run.
+What 0.9.8 changes: the site switcher and Mod+K (#959–#962), the site page's one home per action (#963), the quiet Sites
+row (#964, #965), pinned and recent sites on SQLite v46 (#966–#968), "Start & open" / "Start & Magic Login" (#969), the
+:443 holder named before the password prompt (#970) and the IPv4 holder beside a live edge (#971), a dead share's closing
+line (#430), the 7 Nov review's eight findings. **v46 is one-way:** each machine below was migrated by this run and an
+older rexenv refuses that database — the tag's notes say so.
+**Defender ✅ on the Dell, signatures `1.463.311.0`:** "found no threats" for the setup.exe AND the zip, exit 0.
+**Windows ✅ on the Dell (reached through the tunnel; .107 refused), over the installed 0.9.7 with its stack started
+first:** `setup.exe /S` from the desktop session → the exe 0.9.8; **40/40 service pids KEPT**; `rex 0.9.8 (a1312cd) · app
+rexenv 0.9.8 (a1312cd)`, "adopted 9", DNS on the agent; `apw`, `fpw` (FrankenPHP), `conv71w`, `smoke1w`, `gitw` 200,
+`w7check` 200 on its second probe (the first, cold, ran out its 20 s). **The installer's exit code was NOT read:** the
+wrapper waited on `Start-Process -Wait`, which also waits for the DNS agent the installer starts, so it never returned.
+**§A0 ✅ by hand on the dmg:** `rexenv` and `rex` both `x86_64 arm64`; `Dist_Archive_Command` ×5 in EACH slice of
+`rexenv`; `minos 13.0` both; `codesign --verify --deep --strict` valid; Info.plist `0.9.8`.
+**§A ✅ on the 15.8 VM, from the PUBLISHED 0.9.7, stack started first:** `conv71`, `gitp`, `wtp`, `l14vm`, `sm763`, `php74`,
+`smoke-pg`, `smoke1` 200 (`smoke-lv` 503 — "Stopped by you", before and after); app quit; the new app over
+`/Applications` (ditto to a temp, `mv`) with a synthetic quarantine → the Gatekeeper sheet ("rexenv" Not Opened, `Done` /
+`Move to Bin`) → Done (System Events, by name) → no app process; `xattr -rd` → `rex 0.9.8 (a1312cd) · app rexenv 0.9.8
+(a1312cd)`, "the resolver agent is running 0.9.7 2e92c00 but this build is 0.9.8 a1312cd — kickstarting it", "adopted
+8"; **7/7 masters KEPT**; the same eight sites 200; `user_version` 46, 9 sites; `rex doctor` "Edge answering as rexenv on
+:443"; the new Sites list drawn (the row's browser / Magic Login / editor buttons, "Stopped by you" in words).
+**Linux ✅ on the 22.04 arm64 VM (192.168.64.7), over the installed 0.9.7, stack running:** `dpkg -i` → 0.9.8, **20/20
+service pids KEPT**; the 0.9.7 app ended by exact pid, 0.9.8 relaunched from the GNOME shell → `rex 0.9.8 (a1312cd) · app
+rexenv 0.9.8 (a1312cd)`, the agent kickstarted, "adopted 7", every pid in `rex status` the same; `conv71l`, `l16lx`,
+`gitl` 200; the new Sites list drawn. **Not a verdict on the rest of that VM's sites:** `lm`, `lv`, `guard`, `l14lx`,
+`live-sync` answer "File not found." and `wtl` 403 — their folders are gone from `~/rexenv/Sites` (only `conv71l`,
+`feature-x.wtl`, `gitl`, `l16lx`, `wtl` are there), and they were not probed before the install, so this run cannot say
+when; the fixture needs rebuilding.
+**Not run on this draft:** the AppImage, the x86_64 Linux lane's artefacts, §M (the in-app update — it needs the
+published descriptors), the 24.04 server through apt.
+**Published by the owner 15 Nov 2026 13:15 UTC.** `Release published` green; the tap's Update cask ran on the dispatch:
+cask `0.9.8`, sha256 `4cf72867…` equal to the dmg's digest; Install scripts and Notify the website green. The six
+descriptors (runtimes runs 43718219576, 43718229458, 43718239294, 43718249345, 43718259193, 43718269339, each approved;
+a dry run 43718172294 before them — it waits for the same approval) → `check-app-manifest.sh` all green once the CDN
+caught up (minutes — the first pass read "the publish already happened — only the CDN is behind"): macOS serial 29,
+Windows 24, Linux deb/AppImage × x86_64/aarch64 15, every one signed and naming 0.9.8. **A trap met here:** the six
+checks were first run from a zsh loop over `"--linux deb x86_64"`-style strings; zsh does not split an unquoted variable,
+the script took the one long argument as none, and four "Linux" checks were the macOS document read four times (serial
+28 where Linux was at 14 gave it away) — pass the words as separate arguments. apt (run 43718304722) →
+`check-apt-repo.sh` all green, amd64 and arm64 0.9.8.
+**Open:** `brew audit --cask --online` could not run on the dev Mac ("Your Command Line Tools (CLT) does not support
+macOS 27" — brew's refusal, not a verdict on the cask); §M not run.
+**winget (16 Nov 2026):** rendered from the published setup.exe (`FF8BF4FB…`, the asset's API digest the same),
+`winget validate` on the Dell "Manifest validation succeeded", microsoft/winget-pkgs#481040 — open, not merged (0.9.7's
+#474252 merged). The branch is cut from the fork's own master, as before. `scp -O` to a folder made through the elevated
+ssh token answered "No such file or directory" twice; the files went to the home folder and were moved in.
+
+## A) ✅ 0.9.7 — PUBLISHED 7 Nov 2026 — §A0, §A (15.8 VM), the deb (22.04 VM), the setup.exe (Dell), Defender, the six descriptors, cask and apt green · §M on macOS + Linux 8 Nov · the 24.04 server 10 Nov
+
+**Run 42377911543, source `2e92c00b` (tag `v0.9.7`), every lane green first time, 16 assets, the body the tag's verbatim.**
+setup.exe `f4c8662f…`, zip `6ee179f2…`, arm64 deb `afde5086…`, dmg `6be8274e…`; each passed its `.sha256`. `verify-full`:
+verify green (windows-check and linux-check ran) and the sandbox tier green; its wk-checks lost the vite server mid-run
+(`livetab.js` / `uireview.js` "could not connect" — the server, not a page) and re-ran ALL PASS on a fresh vite.
+What 0.9.7 changes: FrankenPHP for Apple silicon and Linux from the runtimes mirror (#957), the moved-docroot prefix on
+Windows (#953), reloads waiting for nginx's new workers (#955), the DNS handoff that never gives up (#956), Start all's
+kill advice (#958), leaves with an AKI (#954), the desktop adopting a headless stack on Windows (#948), the web UI's
+sign-in, cookie host, desktop actions and console uploads (#949–#952).
+**Defender ✅ on the Dell, signatures `1.463.176.0`:** "found no threats" for the setup.exe AND the zip, exit 0.
+**Windows ✅ on the Dell, over the installed 0.9.6:** `setup.exe /S` from the desktop session → exit 0, the exe 0.9.7;
+**40/40 service pids KEPT** across the swap; launched → `rexenv 0.9.7 (Windows · x64)`, "adopted 9", DNS on the agent;
+`apw`, `fpw` (FrankenPHP), `conv71w`, `smoke1w`, `w7check`, `gitw` 200; a fresh site moved → stored plain, GETs 1–3 200
+(#953, #955).
+**§A0 ✅ by hand on the dmg:** `rexenv` and `rex` both `x86_64 arm64`; `Dist_Archive_Command` ×5 in EACH slice;
+`minos 13.0` both; `codesign --verify --deep --strict` valid; Info.plist `0.9.7`.
+**§A ✅ on the 15.8 VM, from the PUBLISHED 0.9.6, stack started first:** `conv71`, `gitp`, `wtp`, `l14vm`, `sm763`, `php74`,
+`smoke-pg`, `smoke1` 200; app quit; the new app over `/Applications` (ditto to a temp, `mv`) with a synthetic quarantine →
+the Gatekeeper sheet ("rexenv" Not Opened, `Done` / `Move to Bin`) → Done (System Events, by name) → no app process;
+`xattr -rd` → `rexenv 0.9.7 … from 2e92c00`, "the resolver agent is running 0.9.6 67e6fa9 but this build is 0.9.7" →
+kickstarted, "adopted 8"; **7/7 masters KEPT**; the eight sites 200. A FrankenPHP site → PHP 8.5.12 on FrankenPHP.
+**Linux ✅ on the 22.04 arm64 VM (now 192.168.64.7), over the installed 0.9.6:** `dpkg -i` → 0.9.7; the 0.9.6 app ended
+by exact pid, 0.9.7 relaunched in the GUI session → `rexenv 0.9.7 (Linux · ARM64)`, DNS on the agent, the stack up; **a
+FRESH FrankenPHP download through the app** (no 1.13.3 cache there) → `frankenphp-1.13.3/frankenphp` `73bd5e8b…` (the
+mirror's) with `licenses/` (COPYRIGHT-musl, LICENSE-caddy, LICENSE-frankenphp, PHP-3.01) beside it, the site serving
+PHP 8.5.12 on FrankenPHP — the download 0.9.6 refused with "checksum mismatch" (#957).
+**Published by the owner 7 Nov 2026 15:13 UTC.** The tap's Update cask ran on the publish: cask `0.9.7`, sha256
+`6be8274e…` equal to the dmg's digest. The six descriptors (runtimes runs 42386302105, 42386344695, 42386385153,
+42386411713, 42386465282, 42386505328, each approved) → `check-app-manifest.sh` all green: macOS serial 28, Windows 23,
+Linux deb/AppImage × x86_64/aarch64 14, every one signed and naming 0.9.7 (the Linux form is `--linux <kind> <arch>`,
+the flag FIRST — a version as the first argument silently checks the macOS document). apt (run 42386644159) →
+`check-apt-repo.sh` all green, amd64 and arm64 0.9.7 at once. winget: rendered from the published setup.exe,
+`winget validate` on the Dell succeeded, microsoft/winget-pkgs#474252 (0.9.6's #473110 merged that morning; the fork's
+master could not be synced — the token lacks `workflow` scope — so the branch is cut from the fork's own master).
+**§M — the update itself, 0.9.6 → 0.9.7 in-app, 8 Nov 2026, on macOS and Linux (each machine rolled back to the
+PUBLISHED 0.9.6 first; the stack kept running throughout):**
+- **Ubuntu 22.04 arm64 VM (192.168.64.7):** the running 0.9.7 ended by exact pid → `apt-get install --allow-downgrades`
+  the 0.9.6 deb (sha256 `e8e303d4…`) → launched from GNOME's search (`app-gnome-rexenv-1932.scope`) → "the resolver
+  agent is running 0.9.7 … this build is 0.9.6 — kickstarting it", "adopted 7", "0.9.7 can be installed (serial 14,
+  17057768 bytes)" in the same second → `Updates ready` → Settings → Updates (`rexenv 0.9.6 → 0.9.7 · 16.3 MB`) →
+  Install → the polkit prompt ("rexenv needs administrator permission to install the update it downloaded — the new
+  rexenv package"), password typed blind → `swapped to 0.9.7 (RenamePair)`, `dpkg-query` 0.9.7 → the dialog → OK →
+  **back as 0.9.7 in 0 s** ("swept 1 leftover(s)", "rexenv is now 0.9.7 (updated from 0.9.6)", "adopted 7"); caddy,
+  mysqld, mailpit, both php-fpm masters and nginx **identical pids before and after**; `conv71l`, `gitl`, `try.gitl`,
+  `l16lx` 200. `guard`, `l14lx`, `lm`, `lv`, `live-sync` 404 and `wtl`, `feature-x.wtl` 403 are the folders the
+  16 Oct `rsync --delete` emptied, as at 0.9.6's §M.
+- **macOS 15.8 VM (192.168.64.6, boot load under 2 this time):** the official 0.9.6 `.app.tar.gz` (`4bd821c8…`) swapped
+  in over ssh (`rm -rf` → `mv`, no quarantine) → `open` → "0.9.7 can be installed (serial 28, 32834859 bytes)"; `rex
+  start` for the full stack (MySQL, PostgreSQL, PHP-FPM 7.4/8.3/8.4, nginx, Caddy, Mailpit); `rex status`'s first
+  line read `DNS DOWN (in-process …)` for the seconds the downgraded app kickstarted the 0.9.7 agent, then `answering
+  (agent, udp 15353)`; the update line `2 pending — Adminer 6.3.0, rexenv 0.9.7` → `Updates ready` → Install (System
+  Events `click at`, the button found by position) → `swapped to 0.9.7 (AtomicSwap)` **7 s** after the press → OK →
+  **back as 0.9.7 in 3 s**, "swept 1 leftover(s)", "adopted 8"; every pid in `rex status` identical; 8/8 sites
+  (`conv71`, `gitp`, `wtp`, `l14vm`, `sm763`, `php74`, `smoke-pg`, `smoke1`) 200; `rex status`'s update line now only
+  Adminer; no new crash report (the VM's "restarted because of a problem" sheet is its shutdown panic, 7 Nov).
+- **Windows — NOT run:** the Dell answered on neither path that morning (no SSH host on the LAN /22 but the Mac;
+  `w10.rex.bd` "websocket: bad handshake", the tunnel's origin down). Owed when the Dell is back.
+
+**Linux headless + web ✅ on the 24.04 server VM (`rexenv-vps`, 192.168.64.9), 10 Nov 2026, through the apt repo itself:**
+`apt-get update` (rexenv.github.io/apt stable, arm64) → `apt-get install rexenv` 0.9.6 → 0.9.7, `needrestart` restarted
+`rexenv-headless.service` → `rex 0.9.7 (2e92c00) · app rexenv 0.9.7 (2e92c00)`; caddy, mysqld, mailpit, php-fpm and
+nginx masters **5/5 pids KEPT**; `demo.rex` 200 before and after. The web UI (#949–#952) was off on this box, so
+`rexenv --headless-setup --user ci --enable-mcp --agent-access read --enable-web` → the unit `rexenv --headless --web`,
+restarted; `rex web url` → `http://rexenv.localhost:9443/?t=…` ("works once, for ten minutes"). curl, with
+rexenv.localhost resolved to 127.0.0.1: the link → 200 and the meta-refresh page (`content="0;url=/"`), the cookie
+`rexenv_web` host-only on `rexenv.localhost`, HttpOnly; **the same link again → 403** "that sign-in link was used
+already, is older than ten minutes, or is not this server's"; `/` and `/api/status` with the cookie 200, without 401;
+an old-form `http://localhost:9443/?t=<fresh>` → 303 to the same token on `rexenv.localhost`, which signs in (200 +
+cookie). The CSP's `frame-src` still lists the `localhost`/`127.0.0.1` console origins — the 7 Nov review's fix
+(`62dd7326`) ships in 0.9.8. The web UI was left on.
+**Not run:** §M on Windows (the Dell offline, above).
+
 ## A) ✅ 0.9.6 — PUBLISHED 6 Nov 2026 — §A0, §A (15.8 VM), the deb (22.04 VM + the 24.04 server, headless), the setup.exe (Dell), Defender, the six descriptors and apt green; §M on all three
 
 **Run 42197342159, source `67e6fa93` (tag `v0.9.6`), 16 assets, the body the tag's verbatim.** The FIRST run

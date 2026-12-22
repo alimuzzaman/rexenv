@@ -6,7 +6,7 @@
  * During early scaffolding the app runs in a plain browser (vite dev) where the
  * Tauri runtime is absent; `isTauri()` lets callers fall back to mock data.
  */
-import type { UpdateInventory, UpdateKind, UpdateRun, StartupNotice, AdminerStatus, DbConsole, DbConsoleStatus, AppInfo, AppUpdateState, AppUpdateOutcome, AppUpdateReadiness, AgentAction, AgentAccess,
+import type { SiteShortlist, UpdateInventory, UpdateKind, UpdateRun, StartupNotice, AdminerStatus, DbConsole, DbConsoleStatus, AppInfo, AppUpdateState, AppUpdateOutcome, AppUpdateReadiness, AgentAction, AgentAccess,
   AgentAccessLevel,
   AgentAccessMode, Blueprint, BrowserApp, DbImportJobState, DbImportRecord, RewriteApplied, RewritePreview, RewriteRevertOutcome, LeftoverDump, GitAsset, McpStatus, RepoAssetStatus, RepoBranches, RepoGitOp, RepoJobState, RepoKind, RepoPullRef, RepoStashEntry, WpInstallState, RepoLinkResult, RepoProbeResult, RepoScriptsInfo, RepoToolStatus, RepoWatchState, UnmanagedRepo, CliStatus, DbStatus, DnsStatus, RepairOutcome, DomainChange, DownloadsSnapshot, EditorApp, EnvVar, PlatformWords, FirefoxTrustStatus, GlobalStatus, ImportOutcome, ImportProgress, ImportRequest, ImportResult, ImportScan, LinkedFolderInfo, LogTarget, MailDetail, MailList, MailpitStatus, NewSiteInput, PhpSetting, PhpUpdateOutcome, PhpVersion, PlannedDownload, RuntimeProblem, ServiceInfo, Site, SiteCertInfo, SiteDbEngine, SiteProvisionState, SiteRepoInfo, SiteResources, SiteServing, ResolverPlan, ResolverTldStatus, DriftedTakeover, ScratchPackage, TeardownReport, TerminalApp, TldPolicy, TunnelInfo, WebServer, WpChecksumCleanup, WpChecksumReport, WpCoreSwitch, WpCoreVersion, WpCutNameReport, WpCronEvent, WpDebugLogStatus, WpInfo, WpInstallInput, WpLanguage, WpNetworkSite, WpOptionsForm, WpOrgPlugin, WpOrgTheme, WpPlugin, WpTheme, WpUpdateProgress, WpUser, UnresolvableTld, WorktreeRequest, WorktreePreview, WorktreeView, WorktreeRelation, LiveSyncPairing, LiveSyncPaired, LiveSyncHistory,
   LiveSyncOptions,
@@ -15,9 +15,8 @@ import type { UpdateInventory, UpdateKind, UpdateRun, StartupNotice, AdminerStat
 import { transport, webInvoke, webListen, webSignOut } from "./transport";
 import {
   mockAppInfo,
-  mockPlatformWords,
-  mockDatabases,
-  mockGlobalStatus,
+  mockPlatformWordsView,
+  mockDatabasesView,
   mockAddSiteDomain,
   mockAllSiteDomains,
   mockMailDetail,
@@ -35,8 +34,13 @@ import {
   mockResolverTakeOver,
   mockResolverTldStatus,
   mockServicesView,
-  mockSites,
-  mockSitesServing,
+  mockMarkSiteOpened,
+  mockSetSitePinned,
+  mockGlobalStatusView,
+  mockSiteShortlist,
+  mockStartServices,
+  mockSitesServingView,
+  mockSitesView,
 } from "@/lib/mock";
 
 /** Whether a REAL backend answers: the app's window (Tauri) or `rexenv --web`'s server. False
@@ -164,7 +168,7 @@ export async function getAppInfo(): Promise<AppInfo> {
 /** The words for this OS's own things — "Show in Finder" / "Show in Explorer", the login item's description.
  *  Use `usePlatformWords()` in components. */
 export async function getPlatformWords(): Promise<PlatformWords> {
-  if (!isTauri()) return mockPlatformWords;
+  if (!isTauri()) return mockPlatformWordsView();
   return invoke<PlatformWords>("platform_words");
 }
 
@@ -193,20 +197,20 @@ export async function startupNotices(): Promise<StartupNotice[]> {
 
 /** Live global status for the sidebar footer. Mock fallback outside Tauri. */
 export async function getGlobalStatus(): Promise<GlobalStatus> {
-  if (!isTauri()) return mockGlobalStatus;
+  if (!isTauri()) return mockGlobalStatusView();
   return invoke<GlobalStatus>("global_status");
 }
 
 /** List all sites. Falls back to mock data in a plain browser (vite dev). */
 export async function listSites(): Promise<Site[]> {
-  if (!isTauri()) return mockSites;
+  if (!isTauri()) return mockSitesView();
   return invoke<Site[]>("list_sites");
 }
 
 /** Live per-site serving status (edge up AND the site's own upstream up), keyed by
  *  domain. Non-blocking on the backend; mock fallback outside Tauri. */
 export async function getSitesServing(): Promise<SiteServing[]> {
-  if (!isTauri()) return mockSitesServing;
+  if (!isTauri()) return mockSitesServingView();
   return invoke<SiteServing[]>("sites_serving");
 }
 
@@ -507,6 +511,25 @@ export async function repairResolver(tld: string): Promise<RepairOutcome> {
 export async function allSiteDomains(): Promise<Record<string, string[]>> {
   if (!isTauri()) return mockAllSiteDomains();
   return invoke<Record<string, string[]>>("all_site_domains");
+}
+
+/** Which sites the person keeps at hand — pinned, recently opened, and when each was opened —
+ *  as ids in the one order every surface shows (core computes it; the tray reads the same). */
+export async function siteShortlist(): Promise<SiteShortlist> {
+  if (!isTauri()) return mockSiteShortlist();
+  return invoke<SiteShortlist>("site_shortlist");
+}
+
+/** Pin or unpin a site. Rejects for a scratch site, with core's sentence (Keep it first). */
+export async function setSitePinned(id: string, pinned: boolean): Promise<void> {
+  if (!isTauri()) return mockSetSitePinned(id, pinned);
+  await invoke("set_site_pinned", { id, pinned });
+}
+
+/** Record that a site's page was opened. Fire-and-forget: the page never waits on it. */
+export async function markSiteOpened(id: string): Promise<void> {
+  if (!isTauri()) return mockMarkSiteOpened(id);
+  await invoke("mark_site_opened", { id });
 }
 
 /** Every hostname a site answers on — its own domain FIRST, then its extra
@@ -1097,6 +1120,13 @@ export function canOpenOnThisScreen(): boolean {
   return transport() !== "web";
 }
 
+/** Whether the keyboard in front of the person may belong to a different OS than the one
+ *  `getPlatformWords` describes. True over the web transport: the words are the SERVER's, and the
+ *  page is in a browser on whatever machine reached it (`useModKey` is the one caller). */
+export function shortcutsAreTheViewers(): boolean {
+  return transport() === "web";
+}
+
 /** Open a local folder or file with the OS's handler (Finder / Explorer / the file manager). The path
  *  half of {@link openExternal}, split out so the screen-only callers are findable by name. */
 export async function openPath(path: string): Promise<void> {
@@ -1282,7 +1312,7 @@ export async function prefetchCoreBinaries(): Promise<void> {
 /** Detect whether a site runs WordPress (+ version, multisite). Mock outside Tauri. */
 export async function wpInfo(id: string): Promise<WpInfo> {
   if (!isTauri()) {
-    const isWp = mockSites.find((s) => s.id === id)?.type === "wordpress";
+    const isWp = mockSitesView().find((s) => s.id === id)?.type === "wordpress";
     return { isWordpress: isWp, version: isWp ? "6.8" : null, multisite: false };
   }
   return invoke<WpInfo>("wp_info", { id });
@@ -2052,7 +2082,7 @@ export async function servicesStatus(): Promise<ServiceInfo[]> {
 
 /** Per-engine database status + live metrics. Mock fallback outside Tauri. */
 export async function databasesStatus(): Promise<DbStatus[]> {
-  if (!isTauri()) return mockDatabases;
+  if (!isTauri()) return mockDatabasesView();
   return invoke<DbStatus[]>("databases_status");
 }
 
@@ -2101,7 +2131,7 @@ export async function stopDatabase(key: string): Promise<void> {
 
 /** Start the shared stack (MySQL + php-fpm + nginx + Caddy). */
 export async function startServices(): Promise<void> {
-  if (!isTauri()) return;
+  if (!isTauri()) return mockStartServices();
   await invoke("start_services");
 }
 

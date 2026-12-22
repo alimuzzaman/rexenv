@@ -760,6 +760,23 @@ accepts and then dies on, and that path used to persist the value anyway.
   turned the ordinary path into a no-op.
   ✓ 18 Sep 2026 (clean UTM VM, macOS 15.6.1 arm64, build 39610cc7 + self-update to 0.7.2).
 
+## PHP 8.6 — offered with its missing extensions named (1 Dec 2026, ledger #981)
+<!-- Partly run on the drafted 0.9.9, 15.8 VM, 1 Dec 2026: 8.6 installs; New Site's select tag and the sentence
+     seen; a WordPress site and a Laravel + PostgreSQL site answer 200 as PHP/8.6.0. NOT seen: the Settings chip,
+     Site Health, the upload's thumbnails, the Environment card, the Xdebug toggle — the box stays open. -->
+- [ ] Settings → PHP versions lists **8.6** (pool port 9786) with a `no swoole, apcu, redis` chip
+  whose hover is the full sentence; no EOL chip. Install it. **New Site**: the closed PHP select reads
+  `8.6 — no swoole +2` whole (not cut at the chevron — 0.9.9 showed `8.6 — no swoo`), and choosing it
+  puts the sentence under the fields ("swoole, apcu
+  and redis are not available on PHP 8.6 yet … should stay on PHP 8.5 for now") before Create.
+  Create a WordPress site on it: it installs, `wp-admin` loads, Site Health reports **8.6.0**, a
+  media upload makes its thumbnails (imagick IS in 8.6). The site's Environment card shows the same
+  sentence; its PHP select tags 8.6 the same way while the site is still on 8.5. A Laravel site on
+  PostgreSQL migrates on 8.6 (`pdo_pgsql`). The Xdebug toggle is off with "Xdebug has no stable
+  release that supports it". **Tell:** 8.6 offered with the same face as 8.5; the chip naming an
+  extension `php -m` in the site's Terminal does list; `wp` printing deprecations on every command
+  (wp-cli 2.12.0 on 8.6 — a known TODO row, not this one).
+
 ## PHP versions — the read-only "exists" row and the serving/pinned line (17 Aug 2026)
 
 Both shipped after 0.2.0's DMG was built; the first recorded run is the 18 Sep 2026 VM.
@@ -854,16 +871,319 @@ the bug — the reporter's did — so this row is the real webview on each OS.
   Open on macOS: the reporter's Mac — macOS Tahoe 26.5.1, where 0.9.2 overflowed. The dev Mac
   (26.7.1) never showed it, so a run there does not close this row.
 
+## Switch from one site to another (14 Nov 2026 — `docs/PLAN-sites-ux.md` T2)
+The site page's `Sites / [W] name ▾` replaces "‹ All sites" (ledger #959, #960,
+`wk-checks/siteswitch.js`). WebKit is proven by the check; the row is the real webview on each OS.
+- [ ] With 5+ sites, open a **WordPress** site's **Database** tab. Click the site name beside
+  "Sites /": a list opens with the cursor in its search box, **every** site in it (scroll to the
+  last), the current one ticked, a dot per site (green = serving). Pick a **Laravel or Blank PHP**
+  site: its **Database** tab opens — the tab came along.
+- [ ] From a WordPress site's **WordPress** tab, switch to a non-WordPress site: its **Overview**
+  opens, and it has no WordPress tab. **Tell:** the WordPress manager on a site that is not one.
+- [ ] Type part of a domain, then of an extra domain (a site with `+1`): the site is found. ↑ ↓
+  move, Enter opens, Esc closes and the next Tab continues from the site name.
+- [ ] "Sites" in the same line goes to the list.
+  ✓ **macOS** 14 Nov 2026 — the 15.8 UTM VM (WKWebView), this tree's debug bundle at 0fc5f663 over the VM's 0.9.7 data (9 sites, stack stopped; the database backed up first and put back after — the run migrated it to v46): from `smoke1`'s **WordPress** tab the site name opened the list
+  with the cursor in its box, the current site ticked, a dot per site; typing `smoke-lv` + Enter
+  opened that Laravel site on **Overview**, with no WordPress or Live tab. The Database-kept leg ran
+  through ⌘K (next section). Not pressed: the extra-domain search (no site there has one).
+  ◐ **Linux** 14 Nov 2026 — the Ubuntu 22.04 arm64 UTM VM (GNOME, WebKitGTK), this tree's debug binary at 0fc5f663 (built in the `linux-check` image, `devUrl` dropped) run beside the installed 0.9.7 deb over its data — 11 sites, the stack RUNNING; the database backed up first and put back after: the breadcrumb `Sites / [W] wtl ▾` drawn; the list (opened by
+  Ctrl+K there, not by the click) showed Pinned · Recent · All sites with green dots and the
+  current site ticked. The click on the site name itself, and the WordPress → non-WordPress leg,
+  were not pressed on Linux.
+  ◐ **Windows** 14 Nov 2026 — the Dell (Windows 10 22H2, WebView2), this tree's debug `rexenv.exe` at a5bd18fe (cargo-xwin, `devUrl` dropped) run from its own folder over the installed 0.9.7's data — 13 sites, the stack stopped; the database backed up first and put back after: the breadcrumb drawn on every site page; from `smoke1w`'s
+  **WordPress** tab, Ctrl+K → `apw.rex` (Blank PHP) opened **Overview** with no WordPress or Live
+  tab. The click on the site name itself was not pressed on Windows (the list was opened by Ctrl+K).
+  ✓ **Linux, second run** 14 Nov 2026 — the Ubuntu 22.04 VM, the debug binary at 0d4997cd over 0.9.7's data, stack running (database backed up and put back): an **extra domain** (`alt-lv.rex`, added to `lv.rex` for the run) typed into the switcher
+  found `lv`, and the list row showed `lv.rex +1`.
+
+## Site page — one home per action (14 Nov 2026 — `docs/PLAN-sites-ux.md` T1)
+The header acts, the tabs navigate, a card shows facts (ledger #963, `wk-checks/siteactions.js`).
+- [ ] A **WordPress** site's Overview: **no Quick links card**. The header holds **Open in browser**
+  (your browser's icon), **your editor by name** (its icon), **Magic Login**, **⋯**. Each opens what
+  it says. PHP version and Web server are a select each — the value is not written a second time
+  beside it. A **Site info** card (type, database name with a copy icon, engine, multisite) sits
+  beside Paths; **Settings** no longer has it.
+- [ ] **⋯ → Stop site**: the pill reads "Stopped by you", the menu now offers **Start site**; start
+  it again. **⋯ → Duplicate**: New site opens with "<name> copy"; cancel. **⋯ → Delete** on a
+  throwaway site: the same confirm as the list's; confirmed, the app is back on the Sites list and
+  the site is gone. On a site whose database rexenv connected (Database tab → connected), the
+  dialog offers **revert, then delete** first — as it does from the list.
+- [ ] The domain under the name has a copy icon; no `:443` after it (it appears only when the edge
+  is on another port).
+- [ ] A browser whose icon the app cannot read (rare): the button says **Open in <its name>**.
+  ◐ **macOS** 14 Nov 2026 — the 15.8 UTM VM (WKWebView), this tree's debug bundle at 0fc5f663 over the VM's 0.9.7 data (9 sites, stack stopped; the database backed up first and put back after — the run migrated it to v46): SEEN on `wtp` (WordPress) and `smoke-lv.rex` (Laravel): no Quick
+  links card; header Open in browser · Editor · (Magic Login) · ⋯; PHP and Web server one select
+  each; Site info beside Paths with the copy icon; the domain's copy icon, no `:443`; "Config path"
+  on the WordPress site and "URL" on the Laravel one. The editor button read **Editor** — that VM
+  has no code editor installed, which is the honest fallback. NOT pressed there: ⋯ → Stop /
+  Duplicate / Delete, and the delete of a connected site — still open on macOS.
+  ◐ **Linux** 14 Nov 2026 — the Ubuntu 22.04 arm64 UTM VM (GNOME, WebKitGTK), this tree's debug binary at 0fc5f663 (built in the `linux-check` image, `devUrl` dropped) run beside the installed 0.9.7 deb over its data — 11 sites, the stack RUNNING; the database backed up first and put back after: SEEN on `wtl`, `lm` and `lv`: no Quick links; header Open in
+  browser (Firefox's icon, with its chevron) · Editor · ⋯; one select each for PHP and server;
+  Site info beside Paths. **⋯ → Stop site** on `lm`: its row then read **Stopped by you** (grey
+  dot, WordPress icon greyed, browser icon live) and the header counted Running 10 / Stopped 1;
+  `rex site start lm.rex` brought it back. ⋯ listed Stop site · Pin to sidebar · Duplicate · Delete.
+  NOT pressed: Duplicate, Delete. (No Magic Login button on those sites: their live `wp-info` says
+  not-WordPress on that VM — the folders are bare — while the ROW shows the WordPress icon from the
+  recorded type, as the row's WordPress icon always did.)
+  ◐ **Windows** 14 Nov 2026 — the Dell (Windows 10 22H2, WebView2), this tree's debug `rexenv.exe` at a5bd18fe (cargo-xwin, `devUrl` dropped) run from its own folder over the installed 0.9.7's data — 13 sites, the stack stopped; the database backed up first and put back after: SEEN on `l14w`, `smoke1w` (WordPress) and `apw` (Blank PHP,
+  FrankenPHP): no Quick links; header Open in browser (Chrome's icon) · **Visual Studio Code** (its
+  own icon, with the chevron) · Magic Login · ⋯ — on the WordPress sites the four went to the line
+  below the name at that window width, the name whole; one select each (the FrankenPHP site's PHP
+  select disabled with its sentence, the version not written twice); Site info beside Paths, with
+  `C:\Users\…` paths and "— (no database)" on the Blank PHP site. NOT pressed: anything in ⋯.
+  Over the web UI (`rexenv --web`): **no editor button**, no folder icon.
+  ✓ **Linux, second run** 14 Nov 2026 — the Ubuntu 22.04 VM, the debug binary at 0d4997cd over 0.9.7's data, stack running (database backed up and put back): on a throwaway `t6del.rex`: **⋯ → Duplicate** opened New site at step 2 with "t6del copy" /
+  `t6del-copy.rex` (cancelled); **⋯ → Delete** opened the confirm naming the site, Delete site dead
+  until `t6del.rex` was typed, then the app was back on the Sites list, `rex site list` and the
+  Sites folder no longer had it. ⋯ on a pinned site read **Unpin**.
+  ✓ **The web UI** — the same build as `rexenv --headless --web`, reached from the Mac through a
+  real `ssh -L 9443` tunnel with Playwright WebKit (the page marked `rexenv-transport: web`, the
+  VM's 11 real sites): a row's actions were **Open in browser and Magic Login only — no editor**;
+  the row menu had **no Open folder**; the site header **Open in browser · Magic Login · ⋯, no
+  editor button**, no folder icon on the path row.
+  ✓ **Revert, then delete from the site page** — Linux, third run, 14 Nov 2026 (the same VM and
+  build). A real connected site was MADE for it: a second `mysqld` on `127.0.0.1:13399` as "their"
+  server (user `their`, a password), a copy of a WordPress site's files and database on it, the
+  folder linked as `t6conn.rex`; Database tab → **Import database** ("44 tables, 5.0 MB … copied
+  from MySQL 8.4.6 at 127.0.0.1:13399") → consent → **Apply and verify** → "Connected", `DB_HOST`
+  now `:13306`. Then the site page's **⋯ → Delete**: the two-option dialog (Revert, then delete /
+  Delete without reverting), both dead until the domain was typed. **Revert, then delete**: back
+  on the Sites list; `wp-config.php` byte-identical to before the rewrite (same sha256), the folder
+  still there (22 entries), the site gone, rexenv's copy `ext_wp` dropped, **their database
+  untouched** (44 tables on :13399), `db_imports` and `config_rewrites` empty.
+
+## Sites list — the row and the header (14 Nov 2026 — `docs/PLAN-sites-ux.md` T4)
+A quiet row with three actions, one menu two ways, a view that survives (ledger #964, #965,
+`wk-checks/sitesrow.js`). Use a list of 10+ sites.
+- [ ] Every row shows **three icons without hovering** — your browser, WordPress (on WordPress
+  sites; a gap on the others, so the columns line up), your editor — at the smallest window too.
+  Each does what it says: the site in the browser; signed in to wp-admin; the folder in the editor.
+  Clicking one does **not** also open the site's page.
+- [ ] A serving site's row has a **green dot and no status word, no lock**. Stop one (row menu →
+  Stop site): its dot goes grey and the row now says **Stopped by you**; its browser icon still
+  works (rexenv's stopped page), its WordPress icon is greyed. **Stop all** in the footer: every
+  row says **Stopped**, browser and WordPress icons greyed with "Start all first".
+- [ ] **Right-click** a row: the same menu as its **⋮**, at the pointer — not the webview's own
+  Reload/Inspect menu. Menu → **Database** opens that site's Database tab; **Terminal**, **Logs**
+  likewise.
+- [ ] Header: "All" and "All types" carry no number; **Running N / Stopped N** do. With only
+  WordPress sites there is no type filter at all. The **⋯** button holds Start all sites / Stop all
+  sites.
+- [ ] Choose **Stopped**, type in the filter, change the sort, scroll down; open a site; come back
+  (the breadcrumb's "Sites"): filter, text, sort and scroll are as you left them. Quit and reopen
+  the app: the list opens on **All**.
+- [ ] Press **/**: the cursor is in the filter. Tab to a row, **↓ ↑** move between rows, **Enter**
+  opens, **⌘↵** (Ctrl+↵ on Windows and Linux) opens it in the browser.
+  ◐ **macOS** 14 Nov 2026 — the 15.8 UTM VM (WKWebView), this tree's debug bundle at 0fc5f663 over the VM's 0.9.7 data (9 sites, stack stopped; the database backed up first and put back after — the run migrated it to v46): every row drew its three icons with no hover (Safari's, WordPress
+  on the six WordPress rows with the gap held on the Laravel and Blank PHP ones, the editor glyph);
+  with the stack stopped every row said **Stopped** and `smoke-lv.rex` **Stopped by you**, its
+  browser icon the only live one; a **right-click** opened OUR menu at the pointer (not WebKit's
+  Reload/Inspect), listing Stop site · Pin to sidebar · WordPress · Database · Terminal · Logs · Open
+  folder · Rename · Duplicate · Copy domain · Delete, and flipped above the pointer near the
+  window's foot; "All" / "All types" without a number, Running 0 / Stopped 9 with. **Found here:**
+  the right-click HIGHLIGHTED the word under it (`pg.rex`) — WKWebView selects on a context click,
+  Playwright's WebKit does not; the row is `select-none` since (`sitesrow.js` leg 5 holds the
+  rule; the fix itself has not been seen on the VM). NOT pressed: the three actions with the stack
+  running (Magic Login from a row), the view surviving a site visit, `/` ↓ ↑ Enter, a green dot.
+  ◐ **Linux** 14 Nov 2026 — the Ubuntu 22.04 arm64 UTM VM (GNOME, WebKitGTK), this tree's debug binary at 0fc5f663 (built in the `linux-check` image, `devUrl` dropped) run beside the installed 0.9.7 deb over its data — 11 sites, the stack RUNNING; the database backed up first and put back after: with the stack running, every row a **green dot and no status
+  word, no lock**; the three icons on every row with no hover (Firefox, WordPress on the seven
+  WordPress rows with the gap held on the others, the editor glyph); `· external` as muted text and
+  the worktree chips where they belong; "All" tabs without a number. A **right-click** opened OUR
+  menu (it flipped above the pointer), not WebKitGTK's. The one stopped site was the one row that
+  spoke (above). NOT pressed: a row's three actions themselves, the view surviving a site visit,
+  `/` ↓ ↑ Enter. Seen while there, and older than this work: with a menu open, a click elsewhere
+  closes it AND lands on what is under the pointer (it opened `lv`).
+  ◐ **Windows** 14 Nov 2026 — the Dell (Windows 10 22H2, WebView2), this tree's debug `rexenv.exe` at a5bd18fe (cargo-xwin, `devUrl` dropped) run from its own folder over the installed 0.9.7's data — 13 sites, the stack stopped; the database backed up first and put back after: three icons on every row with no hover (Chrome, WordPress on the
+  nine WordPress rows with the gap held on the four Blank PHP ones, VS Code's own icon); **the open
+  lock on exactly the two sites without a certificate** (`runall-1720.rex`, `runall-14864.rex`) and
+  on no other row; "Stopped" on every row (the stack was stopped); `· external` and the worktree
+  chip in place. A **right-click** opened OUR menu at the pointer, not WebView2's, and selected no
+  text. NOT pressed: the three actions, the view surviving a site visit, `/` ↓ ↑ Enter, a green dot.
+  ✓ **Linux, second run** 14 Nov 2026 — the Ubuntu 22.04 VM, the debug binary at 0d4997cd over 0.9.7's data, stack running (database backed up and put back): a row's **browser icon** opened `conv71l` in Firefox and its **WordPress icon** landed on
+  "Dashboard ‹ conv71l — WordPress" signed in, the app staying on the list both times. **Running** +
+  `l1` in the filter + sort **Status** → opened `l14lx` → "Sites" in the breadcrumb: the same tab,
+  text, sort and two rows. **`/`** put the cursor in the filter; Tab reached a row, **↓** moved,
+  **Enter** opened `wtl · feature-x`. Sort **Opened**: the two sites opened that day led, the rest
+  by name. **Found here:** the keyboard-focused row showed NO ring — `ring-white/15` is invisible on
+  the light theme — so ↓ ↑ moved a focus nobody could see; the ring is the brand colour since, and
+  `sitesrow.js` leg 8 holds it. Also: the "AGENT SCRATCH" label
+  broke onto two lines; fixed.
+  ✓ **Scroll kept across a visit** — third run: the window shrunk until the 12-row list scrolled,
+  scrolled two rows down, a site opened, "Sites" in the breadcrumb: the list came back at the same
+  offset.
+  ✓ **macOS, second run** 14 Nov 2026 — the 15.8 VM, the debug bundle with both fixes in it (database backed up and put back): a **right-click on a row's domain text** opened the menu with **no word highlighted**
+  (the first run highlighted `pg.rex`); Tab then ↓ ↓ put a **clear brand-coloured ring** round the
+  focused row (`l14vm`).
+
+## Services off — "Start & …" (14 Nov 2026 — `docs/PLAN-sites-ux.md` T7)
+With rexenv's services stopped, a site's actions start them first and say so (ledger #969,
+`wk-checks/servefirst.js`). Begin with **Stop all**.
+- [ ] Sites list: every row reads **Services off** (not "Stopped"). A row's menu leads with
+  **Start services** — there is no "Stop site". A site you had stopped reads **Stopped by you**
+  and offers **Start site and services**.
+- [ ] Open a WordPress site: the buttons read **Start & open** and **Start & Magic Login**, the
+  pill **Services off**, no chevron beside them. Press **Start & Magic Login** once: the pill
+  turns to "Starting…", the services start (on macOS the password prompt may appear here), and
+  the browser opens **signed in to wp-admin** — not an error page, and not before the site is up.
+  The buttons read Open in browser / Magic Login again.
+- [ ] Stop all again; on the list press a row's **browser icon**: the same, ending on the site.
+- [ ] With another program holding :443 (or the password prompt cancelled): **nothing opens**,
+  the toast is Start all's own error, the button still offers the start.
+- [ ] A site you stopped (services on or off): **Magic Login is off** with "You stopped this
+  site…"; Open in browser shows rexenv's stopped page and starts nothing.
+  ✓ **macOS** 14 Nov 2026 — the 15.8 VM (WKWebView), the debug bundle of this tree over 0.9.7's data
+  (9 sites; the database backed up first). After **Stop all**: eight rows **Services off** with live
+  browser and WordPress icons, the user-stopped one **Stopped by you** with its WordPress icon off;
+  a row's menu led with **Start services**, the user-stopped site's with **Start site and
+  services**. Site page: Services off · **Start & open** · **Start & Magic Login**, ⋯ → Start
+  services. **Start & Magic Login**: pill "Starting…", both buttons "Starting services…", the
+  admin **password prompt inside the click**. Prompt CANCELLED → Start all's own toast
+  ("Administrator permission was cancelled…"), Safari opened nothing, the offer back. Prompt
+  approved → 8/8 in ~16 s, then Safari on **Dashboard ‹ Live Subdomain — WordPress**, signed in; the
+  buttons plain again. A row's **browser icon** with the services off → the prompt → `smoke1` in
+  Safari; the user-stopped `wtp` was NOT started by it. On the user-stopped `wtp` (services on):
+  Magic Login faded and a click opened nothing; Open in browser showed the stopped page (503).
+  **Start site and services** → the prompt → 8/8 and `wtp` serving, no browser.
+  **Found here, fixed:** with all eight services running, the user-stopped site's menu read "Start
+  site and services" — `useStackUp` (then `useEdgeUp`) asked the service list for a row flagged
+  `isRouter`, a field ONLY the dev mock carried; the real backend never sends it. The WebKit
+  check had passed on a fixture production does not match. Re-run on the fixed build: "Start site".
+  ✓ **A real :443 conflict** (same VM, later that day): after Stop all, a root `python3` HTTP server
+  held IPv4 `*:443`. **Start & Magic Login** → pill "Starting…", every other row's actions off
+  meanwhile → **Safari opened nothing**; the toast was Start all's own ("services started, but
+  rexenv's edge has not answered port 443 yet…"), the row back to **Services off** with the offer
+  intact. The holder killed, the same click signed in to wp-admin. *(What Start all SAID there is
+  its own, older problem — fixed 15 Nov 2026, ledger #970: re-run on the same VM with `rex start`,
+  the answer is "port 443/tcp (needed by Caddy (HTTPS)) is already in use. To free it, run … `$ sudo
+  kill $(sudo lsof -t -iTCP:443 -sTCP:LISTEN)`", with NO password prompt and no edge started; `rex
+  doctor` lists the port under Ports.)*
+  ✓ **The same holder started BEFORE the edge** (same VM, 15 Nov 2026, ledger #971): edge daemon
+  booted out, a root `python3 -m http.server 443 --bind 0.0.0.0`, daemon bootstrapped — the edge
+  alive on IPv6 alone. On 0.9.7: `rex start` → "the machine is very busy", `rex doctor` → "another
+  proxy answers :443 IN FRONT" with the blanket `sudo kill`. On this tree's debug build: `rex
+  start`, `rex doctor` and the watchdog's `edge-blocked` all say "another program holds port 443
+  on IPv4 … `$ sudo lsof -nP -iTCP:443 -sTCP:LISTEN`"; the holder killed → `edge-unblocked` with
+  no Start all. A user-owned holder is named ("Python (pid …)") with its own quit command.
+  Not a Windows or Linux row: the state does not arise there (ledger #971 says why).
+  ✓ **Windows** 14 Nov 2026 — the Dell (Win 10 22H2, WebView2), this tree's debug exe at 85c902b5
+  over 0.9.7's data (13 sites, services stopped; database backed up and put back). Every row
+  **Services off** with live Chrome and WordPress icons; a row's menu led with **Start services**.
+  `smoke1w`'s **WordPress icon**: "Starting…", the other rows' actions off, 9/9 with **no UAC
+  prompt**, then Chrome on **Dashboard ‹ smoke1w — WordPress**, signed in. `w7check` stopped by
+  `rex site stop`: **Stopped by you**, WordPress icon off; menu **Start site** with the services
+  on, **Start site and services** after `rex stop` — pressed: 13/13 serving, no browser.
+  ✓ **Linux** 14 Nov 2026 — the Ubuntu 22.04 VM (WebKitGTK), the debug binary at 85c902b5 run in a
+  user scope (so pkexec has its polkit agent) over 0.9.7's data, 11 sites. After Stop all: every
+  row **Services off**, menu **Start services**. `conv71l`'s **WordPress icon** → "Starting…" and
+  the **polkit prompt inside the click**; CANCELLED → "Administrator permission was cancelled…",
+  nothing opened, the offer back; authenticated → 7/7 in ~8 s, Firefox on **Dashboard ‹ conv71l —
+  WordPress**. `lm` stopped: **Start site** with the services on, **Start site and services** with
+  them off — pressed, authenticated: 11/11 serving, `lm` among them, no browser.
+  ✓ **Windows, the site PAGE and a conflict** (the Dell, later run, the same exe). `smoke1w`'s page:
+  Services off · **Start & open** · Visual Studio Code · **Start & Magic Login**. With `python.exe`
+  holding `127.0.0.1:443`: **Start & Magic Login** → no new Chrome tab; the toast was Start all's
+  own and NAMED the holder — "port 443/tcp (needed by Caddy (HTTPS)) is already in use by python.exe
+  (pid 6832, C:\Python312\python.exe). To free it, run … `Stop-Process -Id 6832`" — the offer
+  still there. Holder gone: **Start & open** → a new tab on `smoke1w.rex`. After `rex stop`:
+  **Start & Magic Login** → Chrome on **Dashboard ‹ smoke1w — WordPress**.
+  ◐ **Linux, the site PAGE and a conflict** (the Ubuntu VM, later run). `conv71l`'s page: Services
+  off · **Start & open** · Editor · **Start & Magic Login**. With a root `python3` on
+  `0.0.0.0:443`: **Start & Magic Login** → "Starting services…" on both buttons, the polkit prompt,
+  then **no Firefox window**; Start all's own toast ("the Caddy edge daemon was installed but its
+  admin socket never came up — check …/caddy-start.log", whose last line is `listen tcp :443: bind:
+  address already in use`); the offer back. Holder gone: **Start & open** → 7/7, Firefox on
+  `conv71l`, the button plain again with its chevron. After Stop all: **Start & Magic Login** →
+  11/11 serving and Firefox launched — but onto its own "Open Firefox in Troubleshoot Mode?" dialog
+  (the run had killed Firefox several times), so **the landing on the Dashboard was not seen** for
+  this button on Linux. The row's icon, which calls the same function, was seen there earlier.
+  ✓ **Both closed, 15 Nov 2026** (the same VM, a debug build with #970). The landing: Firefox
+  started first and its Troubleshoot dialog answered, services off, `conv71l`'s page **Start &
+  Magic Login** → the polkit prompt → Firefox on **Dashboard ‹ conv71l — WordPress**. The conflict:
+  a root `python3` on `0.0.0.0:443`, `rex start` → "port 443/tcp (needed by Caddy (HTTPS)) is
+  already in use … `$ sudo fuser -k 443/tcp`", **no polkit prompt**, Caddy idle; `rex doctor` →
+  "✗ Ports port 443 … held by an unknown process". Holder gone → started, doctor clean.
+
+## Pinned and recently opened sites (14 Nov 2026 — `docs/PLAN-sites-ux.md` T5)
+One order on four surfaces (ledger #966–#968; `wk-checks/sitepins.js` proves the window's three in
+WebKit, the Rust tests the order and the storage — the TRAY and a restart are this row's).
+- [ ] With nothing pinned: no "Pinned" heading in the Sites list, nothing under **Sites** in the
+  sidebar.
+- [ ] Row menu → **Pin to sidebar** on two sites: both move to a **Pinned** group at the top (by
+  name), an "All sites" heading above the rest, both under **Sites** in the sidebar and at the top
+  of the switcher. Change the sort: the Pinned group still leads. Click a sidebar pin from **Mail**:
+  that site opens.
+- [ ] **Quit and reopen rexenv**: the pins are still there. (The list's filter is not — it opens on All.)
+- [ ] Open three other sites' pages one after another. The switcher's **Recent** lists them newest
+  first, without the pinned ones. Sort → **Opened**: the same three lead the unpinned rows.
+- [ ] **The tray / menu-bar Sites submenu**: pinned sites first, then the recently opened, then the
+  rest. With more than 8 sites its "…and N more" line is still there.
+- [ ] A **scratch** site's menu has no Pin. Keep it (row menu → Keep this site): now it has.
+- [ ] Pin a site, then **delete** it: it is gone from the sidebar, and a new site made with the same
+  domain is not pinned.
+- [ ] Pin seven sites: the sidebar shows five and "…and 2 more pinned".
+  ✓ **macOS** 14 Nov 2026 — the 15.8 UTM VM (WKWebView), this tree's debug bundle at 0fc5f663 over the VM's 0.9.7 data (9 sites, stack stopped; the database backed up first and put back after — the run migrated it to v46): nothing pinned → no heading, nothing under Sites. Pinned
+  `conv71` then `smoke-pg.rex` from the row menu: a **Pinned 2** group (by name) over **All sites
+  7**, both under Sites in the sidebar; `site_prefs` held exactly those two rows. **Quit and
+  reopened**: both still pinned. Opened `wtp`, `smoke1`, `smoke-lv.rex`: the switcher read Pinned
+  (conv71, smoke-pg.rex) · Recent (smoke-lv.rex, smoke1, wtp — newest first, no pinned site) · All
+  sites. The **menu-bar Sites submenu** (read through System Events): conv71.rex, smoke-pg.rex, then
+  the rest, and "…and 1 more — open rexenv". Not pressed: the Opened sort, a scratch site's menu,
+  pin → delete, seven pins.
+  ✓ **Linux** 14 Nov 2026 — the Ubuntu 22.04 arm64 UTM VM (GNOME, WebKitGTK), this tree's debug binary at 0fc5f663 (built in the `linux-check` image, `devUrl` dropped) run beside the installed 0.9.7 deb over its data — 11 sites, the stack RUNNING; the database backed up first and put back after: pinned `l14lx` from a right-click → **Pinned 1** over **All sites
+  10**, `l14lx` under Sites in the sidebar, the toast "l14lx pinned — it is in the sidebar now."
+  Opened `wtl`, `lm`, `lv`: the switcher's Recent followed. **The GNOME tray's Sites submenu**
+  (seen): l14lx.rex, then lv.rex, lm.rex, wtl.rex, then conv71l.rex, l16lx.rex, live-sync.rex… —
+  pinned, recent newest-first, the rest. **App killed and started again**: `l14lx` still pinned,
+  the list on All. Not pressed: the Opened sort, a scratch site, pin → delete, seven pins.
+  ✓ **Windows** 14 Nov 2026 — the Dell (Windows 10 22H2, WebView2), this tree's debug `rexenv.exe` at a5bd18fe (cargo-xwin, `devUrl` dropped) run from its own folder over the installed 0.9.7's data — 13 sites, the stack stopped; the database backed up first and put back after: pinned `conv71w` from a right-click → **Pinned 1** over **All
+  sites 12** and `conv71w` under Sites in the sidebar. Opened `l14w`, `smoke1w`, `apw`. `site_prefs`
+  then held `conv71w.rex | pinned 1 | never opened` and the three opens with `pinned 0` — each fact
+  in its own column. **App killed and started again**: still pinned. **The notification-area menu's
+  Sites submenu** (seen): conv71w.rex, then apw.rex, smoke1w.rex, l14w.rex, then the rest, and
+  "…and 5 more — open rexenv". Not pressed: the Opened sort, a scratch site, pin → delete, seven
+  pins. (The tray is each OS's own: menu bar / notification area / the
+  desktop's indicator).
+  ✓ **Linux, second run** 14 Nov 2026 — the Ubuntu 22.04 VM, the debug binary at 0d4997cd over 0.9.7's data, stack running (database backed up and put back): pinned `t6del`, deleted it from its own page: gone from the sidebar, and `site_prefs` held
+  no row for it and no orphan. Seven pins (written into the database for the run): the sidebar
+  showed five and **"…and 2 more pinned"**, the list's Pinned group all seven. A **scratch** site
+  (`origin` set to `agent` for the run): its menu led with **Keep this site** and had **no Pin**.
+  Not pressed: Keep-then-pin, and core's refusal through the real IPC (the UI never sends it — L0).
+
+## Switch site with the keyboard (14 Nov 2026 — `docs/PLAN-sites-ux.md` T3)
+⌘K opens the same list from every screen (ledger #962, `wk-checks/sitekey.js`; Windows and Linux
+use Ctrl+K — their sections).
+- [ ] On **Mail**, press **⌘K**: the switcher opens in the middle of the window, cursor in its
+  search box. Type a few letters of a site, Enter: that site's Overview opens. **Ctrl+K does
+  nothing** here (in a text field it is macOS's delete-to-end-of-line).
+- [ ] On a site's **Logs** tab, ⌘K → another site → its **Logs** tab.
+- [ ] On a site's **Terminal** tab, click into the shell and press ⌘K: the terminal clears (or does
+  what your shell does) — **the switcher does not open**. Click the page BELOW the title bar (the
+  tab bar, the terminal's toolbar), ⌘K: it opens. *(A click on the title-bar strip — the site name
+  and its buttons' row — is a window drag and does not take the focus out of the shell; the first
+  wording of this row said "click the page header", and on the real app that did nothing.)*
+- [ ] Open **New site**, press ⌘K: nothing opens over the dialog.
+- [ ] The list's last line reads `⌘↵ in browser`; ⌘↵ on a running site opens it in the browser and
+  the app stays where it was.
+  ✓ **macOS** 14 Nov 2026 — the 15.8 UTM VM (WKWebView), this tree's debug bundle at 0fc5f663 over the VM's 0.9.7 data (9 sites, stack stopped; the database backed up first and put back after — the run migrated it to v46): on `wtp`'s **Database** tab ⌘K opened the switcher mid-window,
+  `smoke1` + Enter landed on `smoke1`'s **Database** tab; the last line read `⌘↵ in browser` (the
+  real `PlatformWords`). In `smoke-lv.rex`'s **Terminal** — a live shell, `echo hello-from-shell`
+  answered — ⌘K opened nothing; after a click on the terminal's toolbar it opened. **Found here:** a
+  click on the title-bar strip leaves the focus in the shell (the row above was reworded). Not
+  pressed: ⌘K over the New site dialog, ⌘↵ (the stack was stopped — nothing to open), Ctrl+K.
+  ✓ **macOS, second run** 14 Nov 2026 — the 15.8 VM, the debug bundle with both fixes in it (database backed up and put back): **⌘K over the open New site dialog** opened nothing and the dialog stayed.
+  *(Linux's and Windows' ✓ are in their sections.)*
+
 ## Site header at a narrow window (27 Oct 2026)
 Nothing overlaps and the name stays readable: when the title and the buttons cannot share a line,
 the buttons go to the line below (ledger #925, `wk-checks/detailheader.js`). Found on the Dell's
 WebView2, so the row is the real webview on each OS.
 - [ ] At the smallest window (980px, and narrower if the OS allows), open a site whose name has
   **no space or hyphen** (e.g. `smoke1w`), and a **WordPress** site with a longer name. The name is
-  WHOLE and on one line; the **Running** pill beside it; the buttons (Stop site, Open in browser,
-  Magic Login) on the line below, nothing on top of anything. At the default size (1180px) it is
+  WHOLE and on one line; the **Running** pill beside it; the buttons (Open in browser, the editor,
+  Magic Login, `⋯` — since 14 Nov 2026; the ✓ runs below saw Stop site / Open in browser / Magic Login) on the line below, nothing on top of anything. At the default size (1180px) it is
   one row, as before. Only a name longer than the whole row is cut with `…`, its hover the full name.
-  **Tells:** the pill over Stop site; the name on two lines; a short name cut to a letter or two
+  **Tells:** the pill over a button; the name on two lines; a short name cut to a letter or two
   (the first fix did that on the Dell: `smoke1w` → "S").
   ✓ **Windows** 27 Oct 2026 — the Dell (Win 10 22H2, WebView2), this tree's release `rexenv.exe` at
   e2b00a41 (cargo-xwin, run beside the installed 0.9.3): at ~945 px `smoke1w` and `live-sync` whole
@@ -909,8 +1229,8 @@ WebView2, so the row is the real webview on each OS.
   **macOS also proves the bundle refetch:** an install that ran Apache before this build has a
   cached `bin/httpd-2.4.68` without the six modules; the first Apache start after the update
   must fetch it again (`.rexenv-prepared` reads `1+modules-16`) rather than fail on
-  `LoadModule headers_module` (ledger #331, #959).
-  Open on macOS. On Linux x86_64, both build gates and the headless check passed (ledger #959).
+  `LoadModule headers_module` (ledger #331, #985).
+  Open on macOS. On Linux x86_64, both build gates and the headless check passed (ledger #985).
 
 ## OpenLiteSpeed override (4 Oct 2026 — `docs/archive/PLAN-openlitespeed.md`)
 Proven headless on macOS 26 and the Ubuntu 22.04 arm64 VM (`openlitespeed_site_check`, sandbox
@@ -1811,8 +2131,9 @@ site with a REAL plugin, which is the part the fixtures cannot buy.
   page behind it must be inert (WebKit suspends the calling frame — `confirm()`'s
   blocking contract).
   ✓ 18 Sep 2026 (clean UTM VM, macOS 15.6.1 arm64, build 39610cc7 + self-update to 0.7.2).
-- [ ] Overview → Quick links → **Database** opens THIS site's Database tab, not the engines
-  screen (8 Aug). **Open: no run recorded.**
+- [ ] ~~Overview → Quick links → **Database** opens THIS site's Database tab~~ — the Quick links card
+  was removed 14 Nov 2026 (`docs/PLAN-sites-ux.md` T1); the **Database** tab is the one door, and the
+  row "Site page — one home per action" covers it. Never run.
 - [ ] **MySQL writes no binary log** (ledger #858, 14 Oct 2026 — a user's Mac held 60 GB of
   `binlog.*`). With MySQL running: `<app data>/mysql/data` holds no `binlog.index` and no
   `binlog.NNNNNN`; `mysql --no-defaults -h127.0.0.1 -P13306 -uroot -e "SHOW VARIABLES LIKE 'log_bin'"`
@@ -2252,7 +2573,7 @@ L1 `browser_detect_check`, L2 `openin.js`); the rows are what a human must see.*
 - [ ] **Safari's row has no private icon.** Safari has no private-window command
   line; a row that offered one would open an ordinary, recorded window.
   **Open: needs a Mac with two browsers** (L2 `openin.js` asserts the absence).
-- [ ] The same two targets work from the Quick-links **Browser** tile and from the
+- [ ] The same two targets work from the site header's **Open in browser** chevron and from the
   **Magic Login** chevron — a magic link opened privately signs you in there
   without touching the session in your normal window. **Open: no run recorded.**
 
@@ -2927,7 +3248,15 @@ update to 0.7.2; the macOS 15.8 arm64 UTM VM, 27 Sep 2026 — the public 0.8.7 d
   stopped, the rows after it read "Not reached — Update all stopped before this row", NO restart
   dialog appears, the pill's count shows what is still pending. **Tell:** two rows installing at
   once; a row after a failure that ran anyway; a restart with no dialog; "Update all" offered with
-  one row. Open: macOS · Windows · Linux.
+  one row. **Windows tell:** a Windows install whose minor is behind the signed document's patch and
+  shows NO PHP row — every Windows build before ledger #983 (2 Dec 2026) did exactly that. Open:
+  macOS (the stopping case) · Windows · Linux.
+  ◐ **The happy path ran on macOS** — **the 15.8 VM, the published 0.9.8 → 0.9.9, 2 Dec 2026:** four rows
+  (PHP 8.3 8.3.36 → 8.3.37, PHP 8.4 8.4.27 → 8.4.28, Adminer 6.3.0 → 6.3.1, rexenv 0.9.9 · 31.3 MB);
+  **Update all** → the 8.3 and 8.4 pools on new pids, then the app swap, then the restart dialog; OK →
+  0.9.9, the pill and the `rex status` line gone, all 10 sites 200 on the new patches
+  (`docs/PUBLISH-TESTING.md` 0.9.9 §M). Windows the same day: **Update all (2)** with Adminer + rexenv
+  — no PHP row, the #983 bug. Not run: the stopping case on any OS.
   each OS's section.
 - [x] **The tray's "Check for Updates…"** (S3, ledger #535). Close the window; from the menu-bar
   item choose **Check for Updates…** (right under `Update to …` when there is an offer, otherwise
@@ -3116,6 +3445,42 @@ update to 0.7.2; the macOS 15.8 arm64 UTM VM, 27 Sep 2026 — the public 0.8.7 d
   inside the user's app data. ✓ **15.8 VM, 5 Nov 2026** (a `tauri build --debug` bundle of `3ccab205` — this Mac's ld-27106 writes release proc-macro dylibs dyld refuses, `mis-aligned LINKEDIT string pool`): `rex stop`/`rex start` reinstalled the daemon (plist now names `/Library/Logs/rexenv/caddy-start.log`, the folder root:wheel), `wtp.rex` 200; app quit, data folder moved aside, `launchctl kickstart -k` the daemon → caddy failed 6 times on the missing Caddyfile over ~40 s and the folder never came back; moved back → 0 root-owned files in it, 200, the app re-adopted the edge. Not run: opening rexenv on a fresh folder while the old one is aside.
   Linux/Windows: no step (systemd fails the unit `209/STDOUT` instead
   of creating the folder; Windows runs no root daemon).
+- [ ] **The no-answer toast names the edge's real log** (ledger #974): read where it OCCURS — any
+  Start all that ends "nothing is answering port 443 … the edge's own log has the reason — <path>".
+  `ls -l <path>` shows a file the edge wrote today: macOS `/Library/Logs/rexenv/caddy-start.log`,
+  Linux the app data's `logs/caddy-start.log`, Windows `logs\caddy-stdout.log`. **Tell:** "Services →
+  Caddy → Logs", or a path whose file is missing or days old. No way to force this state by hand is
+  known (a `pf` block gives the next row's sentence instead), so the row stays open until one is.
+- [x] **IPv4 loopback turned away from a live edge is said as that** (ledger #975): stack up, then
+  `echo 'block return in quick on lo0 proto tcp from any to 127.0.0.1 port 443' > /tmp/p.conf; sudo
+  pfctl -ef /tmp/p.conf` → `nc -vz 127.0.0.1 443` refused, `nc -vz ::1 443` connects. Start all, `rex
+  doctor` and (within ~1.5 min) `health.log` each say "rexenv's edge is running and answers on IPv6
+  loopback (::1), but 127.0.0.1:443 refuses connections …". Undo: `sudo pfctl -f /etc/pf.conf; sudo
+  pfctl -d` → `[edge-unblocked]` by itself, no Start all. **Tell:** "rexenv's edge did not come up",
+  or advice to Start all again. ✓ **15.8 VM, 19 Nov 2026** (a `tauri build --debug` bundle of
+  `fa58f9ab` + this change): all three doors; unblocked 22 s after the rule went. 0.9.8 on the same
+  rule gave the old sentence. **And at once (ledger #978):** `rex status` right after the refused
+  Start all shows Caddy NOT running and `health.log` already has ONE `[edge-blocked]` line with
+  Start all's sentence — ✓ same VM, same day: refused 08:19:50, line 08:19:50.222, one line 25 s
+  later. **Tell:** "All running" under the toast. Linux: `sudo iptables -I INPUT -p tcp -d 127.0.0.1 --dport 443 -j
+  REJECT --reject-with tcp-reset` (undo with `-D`) — ✓ **Ubuntu 22.04 VM, 19 Nov 2026** (a container
+  debug build of `f4e76349` over the 0.9.8 deb): `nc 127.0.0.1 443` refused, `::1` connects; 0.9.8
+  said "rexenv's edge did not come up"; the new build said the IPv6/IPv4 sentence at all three doors;
+  rule on then `rex start` at once → refused 09:00:26.58, `[edge-blocked]` 09:00:26.581, Caddy idle,
+  one line 25 s later; rule off → `[edge-unblocked]` 27 s after. Windows: cannot arise (the edge has
+  no IPv6 listener).
+- [x] **The Logs tab shows the edge service's log** (ledger #976): a site → Logs → Server →
+  "Caddy (edge service)" lists lines the edge wrote today and its path row reads
+  `/Library/Logs/rexenv/caddy-start.log`; Download copies it; Clear answers "only it may clear it".
+  **Tell:** the source missing, empty beside a running edge, or a bare `Permission denied`. Linux:
+  the same, path = `~/.local/share/rexenv/logs/caddy-start.log` — root's file there too (the unit
+  appends to it), so Clear is refused in the same words.
+  Windows: no such source — "Caddy (edge)" is the edge's log there.
+  ✓ **15.8 VM, 19 Nov 2026** (a `tauri build --debug` bundle of `b95b0c38`): the source listed, the
+  path row and that minute's lines shown, Clear refused in those words with the file untouched.
+  Download not pressed. ✓ **Ubuntu 22.04 VM, 19 Nov 2026** (the same container build): the source
+  listed under "Caddy (edge)", that path, that minute's lines, Clear refused in those words (979471
+  bytes before and after); Download → `~/Downloads/caddy-start.log`, the user's file, `cmp`-identical.
 - [x] **A power cut right after Start all** (ledger #740, 0.8.11): Start all (the edge prompt),
   then `utmctl stop macOS --kill` within 10 s → boot → `/Library/LaunchDaemons/dev.rexenv.rexenv.edge.plist`
   whole, the edge up on :443 without the app, and the login toggle's Start all silent. The
@@ -3264,7 +3629,54 @@ Environment: macOS 13.6 (22G120) arm64, UTM (CLT-less at first, CLT installed la
       spawning with `LC_ALL=C` — the fixed build's Redis reached "Ready to accept connections"
       on the same VM minutes later). Without CLT the bundles refuse with the `xcode-select
       --install` sentence, as on 15.
-- [x] **PostgreSQL on 13**: the Databases page lists it as a muted row reading "Needs macOS 14
+- [ ] **PostgreSQL on 13 — offered, from rexenv's own build** (since 16 Nov 2026, ledger #972;
+      supersedes the refusal row below). The Welcome note reads "…with older versions of some
+      components." with NO "without …"; the Databases page lists PostgreSQL 18.6.0 like the other
+      engines (Install / Start, no muted row); Start → `running`, Adminer opens it; the version
+      list offers 18.6.0 / 17.11.0 / 16.15.0 and a switch to 17 starts on `postgres/17/data`;
+      New Site → Laravel offers PostgreSQL and `php artisan migrate` runs; `rex site create …
+      --db postgres` creates the site. The cache dir must hold OUR tree:
+      `ls "$HOME/Library/Application Support/dev.rexenv.rexenv/bin/postgres-18.6.0/licenses"` →
+      `postgresql.COPYRIGHT`, `openssl.LICENSE.txt`, and `lib/` has no `libssl.3.dylib`.
+      **Open: no run on a macOS 13 host** — the only 13 VM was upgraded in place to 15.8 (23 Sep
+      2026). What has run: the same resolve → prepare → `initdb` on the macOS 26 dev Mac under an
+      installed Legacy13 tier (`legacy_pins_check`), which proves the bytes and the `minos 13.0`
+      header, not a load on 13.
+- [ ] **PostgreSQL survives the OS upgrade — 14 → 15 (and 13 → 14)** (ledger #973). On a
+      macOS 14 host with PostgreSQL started and a site's database in it (no version ever picked
+      in Databases), upgrade macOS to 15 in place, launch rexenv, Start all → the Databases row
+      still reads **16.15.0** `running` (not 18.6.0), the site loads with its data, and
+      `postgres.log` has no `database files are incompatible with server`. Then pick 18.6.0 in
+      the version list → it starts EMPTY on `postgres/18/data`; pick 16.15.0 back → the site's
+      data is there again. `cat "$HOME/Library/Application Support/dev.rexenv.rexenv/postgres/data/PG_VERSION"`
+      → `16` throughout. **Open: no macOS 14 host exists.** What has run (16 Nov 2026, dev Mac):
+      `postgres_tier_move_check` — the same move with the tier installed instead of the OS
+      upgraded, real servers, plus the control that 18 refuses a 16 cluster.
+- [ ] **A PostgreSQL cluster nothing opens is named on its row** (ledger #979; any OS, any
+      macOS — the state is forced by hand). On a host where PostgreSQL was never started: in
+      Databases pick **16.15.0**, start it from Services, create a database in Adminer, stop it.
+      In the app-data folder copy `postgres/16/data` to `postgres/data` (`cp -R`; Windows:
+      `Copy-Item -Recurse`). Open Databases → under the PostgreSQL row, in the warning colour:
+      "Two PostgreSQL 16 data directories exist. In use: …/postgres/16/data. Not in use:
+      …/postgres/data — …" with both full paths, wrapped, not cut off; `rex db versions` prints
+      the same sentence under the `postgres` line. Do what it says — rename `postgres/16/data`
+      to `postgres/16/data.aside` — and within one poll the note is gone; start PostgreSQL → it
+      runs 16.15.0 and the database made above is listed (it is the copy). MySQL's row never
+      carries a note. **Open: never run in a packaged app on any OS.** What has run (19 Nov 2026,
+      dev Mac): the L0 on a temp app-data root, `wk-checks/dbnote.js` on the mock, and
+      `postgres_tier_move_check` leg 2b — the same state and the same rename with real 16.15.0
+      servers in a sandbox, the old row read back.
+- [ ] **PostgreSQL on 14 — an existing 16.4.0 cluster opens on 16.15.0.** On a macOS 14 host
+      that ran a build before this one with PostgreSQL started (so `postgres/data` holds a
+      16.4.0 cluster with a site's database in it): install this build, Start PostgreSQL → the
+      Databases row reads 16.15.0 `running`, the site's tables and rows are there, `postgres.log`
+      has no `database files are incompatible` and no collation-version warning. 18.6.0 and
+      17.11.0 are offered and each starts on its own `postgres/<major>/data`. **Open: no macOS 14
+      host exists** (the dev Mac's disk cannot hold a 14 VM). What has run (16 Nov 2026, dev
+      Mac): a datadir `initdb`'d and filled by theseus's 16.4.0 (500 rows + an index) started on
+      our 16.15.0 — rows and index identical, `CREATE EXTENSION pgcrypto` worked, no warning.
+- [x] **PostgreSQL on 13 (the 23 Sep 2026 REFUSAL — superseded 16 Nov 2026 by the row above; kept
+      as the record of what that build did)**: the Databases page lists it as a muted row reading "Needs macOS 14
       or later — this Mac runs macOS 13.x."; New Site → Laravel/Blank shows the same sentence
       under the engine picker and offers no PostgreSQL option; `rex db versions --set postgres …`
       refuses with the same words. ✓ 23 Sep 2026 (clean UTM VM, macOS 13.6 arm64, CLT-less,
@@ -3280,8 +3692,10 @@ Environment: macOS 13.6 (22G120) arm64, UTM (CLT-less at first, CLT installed la
       the same day:** the dialog ALSO showed the PDO note ("the PHP 8.3 build has no working
       pdo_pgsql") because one boolean carried both reasons; and the PHP list appended 8.0 after
       8.5 instead of in order.
-- [ ] **The MCP create tool refuses PostgreSQL on 13** with the same words. **Open: no run
-      recorded** (the 23 Sep legs were `rex` and the GUI).
+- **The MCP create tool refuses PostgreSQL on 13** with the same words — **never run, and
+      obsolete since 16 Nov 2026**: PostgreSQL is offered on 13 (two rows up), so there is no
+      refusal left to ask the tool for. Not ticked: no run exists (the 23 Sep legs were `rex`
+      and the GUI).
 - [x] **PHP 8.0 on 13**: Settings → PHP keeps the 8.0 row, dot grey, Install disabled, a chip
       with the sentence; `rex php install 8.0` refuses with it. ✓ 23 Sep 2026 (clean UTM VM,
       macOS 13.6 arm64, CLT-less, build 2d1e1bc4 + the activation/gate fixes, driven over ssh +
@@ -3327,7 +3741,8 @@ Environment: macOS 13.6 (22G120) arm64, UTM (CLT-less at first, CLT installed la
       site creates must raise NO `edge-blocked` toast, while a Herd-style `127.0.0.1:443` bind
       still raises one within ~20 s).
 - [ ] **The whole list above on a clean macOS 14 VM** — the Welcome note without "…without
-      PostgreSQL…", PostgreSQL 16.4 offered, PHP 8.0 not refused, and the legacy-pins row as it
+      PostgreSQL…", PostgreSQL **16.15.0 (default) / 18.6.0 / 17.11.0 offered from rexenv's own
+      build** (16.4 only, before 16 Nov 2026), PHP 8.0 not refused, and the legacy-pins row as it
       reads on 14 ("On 14 only cloudflared moves"). **Open: the macOS 14 VM has not been run** (`docs/TODO.md`'s "macOS
       13 floor" row stays open for it).
 
@@ -3342,7 +3757,7 @@ mechanism is not a step a Windows tester can pass or fail.
 - [ ] **Apache `.htaccess` caching and compression modules** (1 Dec 2026, this fork): the main
   body's row, on Windows. Apache Lounge's zip already holds `mod_headers`, `mod_expires`,
   `mod_setenvif`, `mod_filter`, `mod_deflate`, `mod_brotli` with `brotlienc.dll` and `z.dll`
-  beside `httpd.exe` (read from the pinned zip, ledger #959); no Windows run has loaded them.
+  beside `httpd.exe` (read from the pinned zip, ledger #985); no Windows run has loaded them.
   Open.
 
 **Where this section has run** (the ✓ rows name which): the **clean Windows 11 Pro 24H2 VM**
@@ -4003,6 +4418,37 @@ stall is recorded here, not as a defect.**
   The READ half ran 24 Oct 2026 on the Dell: serial 12 accepted, `Adminer 6.2.0` offered through it
   (serial 1 had been refused as a replay of the macOS document's 11 — ledger #910).
 
+### PHP 7.4 / 8.0 / 8.1 come from rexenv's mirror, with their licences (30 Nov 2026, ledger #980)
+- [ ] On a machine with no `bin\php-7.4.33`, `bin\php-8.0.30` or `bin\php-8.1.34` (or with the
+  25 Oct bytes cached): create a site on **PHP 7.4**, then 8.0, then 8.1. Each download comes from
+  `github.com/rexenv/runtimes/releases/download/php-windows-legacy-4/` (`rexenv.log`), the site
+  answers 200 with `X-Powered-By: PHP/7.4.33` (8.0.30, 8.1.34), and `bin\php-<v>\licenses\` holds
+  `PHP-LICENSE.txt`, `README.txt` and one text per bundled library. **Tell:** "checksum mismatch …
+  the upstream file changed" — what 0.9.8 answers since 19 Nov, when the publisher replaced the
+  three zips; or a `php-<v>` folder without `licenses\`. Upgrading over 0.9.8 with the old bytes
+  cached: the launch repair refetches all three (same version string, new digest) and the php-cgi
+  groups come back by themselves.
+- [ ] The 19 Nov 2026 patches: a site on each of 8.2, 8.3, 8.4, 8.5 answers `PHP/8.2.36`,
+  `/8.3.37`, `/8.4.28`, `/8.5.13` from php.net's archive zips; `php -m` in the site's Terminal still
+  lists `imap` on 8.4 and 8.5 (the PECL addon is per minor, not per patch).
+
+### PHP 8.6 on Windows (1 Dec 2026, ledger #981, #982)
+<!-- Run on the Dell, 0.9.9, 1 Dec 2026 (runtime 14.52, so NOT the banner row below): 8.6 installs, a WordPress and a
+     Laravel + PostgreSQL site answer 200 as PHP/8.6.0, the site card names imap. The 14.44 row stays open. -->
+- [ ] **With the VC++ runtime `aka.ms/vs/17` installs (14.44):** Services shows the amber banner
+  "…version 14.44.x; PHP 8.6 needs 14.51 or later and may not start", its button opens
+  `aka.ms/vs/18/release/vc_redist.x64.exe`, and it names no other PHP. A site on 8.6 does not serve
+  and the group's log carries PHP's own line (`VCRUNTIME140.dll 14.44 is not compatible with this
+  PHP build linked with 14.51`); sites on 8.5 and older are untouched. Install Microsoft's
+  redistributable (UAC), Start all: the banner is gone and the 8.6 site answers `PHP/8.6.0`.
+  To get back to 14.44 for this row: `vc_redist.x64.exe /uninstall` of the 14.5x one, then the
+  `vs/17` installer.
+- [ ] Settings → PHP versions: 8.6 carries a `no imap` chip (hover: the sentence, "stay on PHP
+  8.5"); New Site's PHP select reads `8.6 — no imap`. A WordPress site on 8.6 installs and serves;
+  `php -m` in its Terminal lists no `imap` and prints no startup warning (the ini has no
+  `extension=imap` line for 8.6). The download is php.net's `…-vs18-x64.zip`. **Tell:** "Unable to
+  load dynamic library 'imap'" ahead of every `wp` command's output; a `vs17` URL in the log (a 404).
+
 ### OpenLiteSpeed — refused, permanently (4 Oct 2026)
 Run on the Dell (Win10 22H2, the installed NSIS build), 4 Oct 2026.
 - [x] **New Site** offers Nginx only; its note says *"OpenLiteSpeed has no Windows build — it
@@ -4012,6 +4458,18 @@ Run on the Dell (Win10 22H2, the installed NSIS build), 4 Oct 2026.
 - [x] `rex site server <domain> openlitespeed` fails with the same sentence; the site keeps Nginx.
   ✓ Dell — after #786. The FIRST run failed: the switch fetched before it refused, and answered
   "1 of 1 downloads failed — fix the connection … no binary manifest for openlitespeed".
+
+### Switch site with the keyboard — Ctrl+K (`docs/PLAN-sites-ux.md` T3, ledger #962)
+- [ ] The main body's "Switch site with the keyboard" with **Ctrl+K** for ⌘K throughout. The list's
+  last line reads `Ctrl+↵ in browser` and the site name's hover says `Ctrl+K` — **never ⌘**, a key
+  this keyboard does not have. In the **Terminal** tab Ctrl+K reaches the shell (PowerShell: nothing
+  visible; a readline shell: deletes to the end of the line) and no switcher opens. **Tell:**
+  WebView2 keeping Ctrl+K for itself and the page never seeing it.
+  ✓ **Windows** 14 Nov 2026 — the Dell (Windows 10 22H2, WebView2), this tree's debug `rexenv.exe` at a5bd18fe (cargo-xwin, `devUrl` dropped) run from its own folder over the installed 0.9.7's data — 13 sites, the stack stopped; the database backed up first and put back after: **Ctrl+K** on `l14w`'s **Database** tab opened the switcher
+  (WebView2 hands the key to the page), its last line `Ctrl+↵ in browser`; `smoke1w` + Enter landed
+  on `smoke1w`'s **Database** tab. In `apw`'s **Terminal** — a live PowerShell, `echo hi-win`
+  answered — Ctrl+K went to the shell (it printed `^K`) and no switcher opened. Not pressed: Ctrl+K
+  over a dialog, Ctrl+↵.
 
 ## Linux — what this checklist means on that OS (reconciled 28 Sep 2026)
 
@@ -4507,6 +4965,14 @@ rexenv0 <name>` and read `Current Scopes:`.
       --version` app 0.8.8 still running, `dpkg -l` 0.8.8. (A toast, not a dialog: it stays a
       few seconds and the offer returns beneath it.)
 
+### PHP 8.6 on Linux (1 Dec 2026, `php-8x-linux-4`, ledger #981)
+<!-- Partly run on the drafted 0.9.9 deb, 22.04 arm64 VM, 1 Dec 2026: installs, WordPress and Laravel + PostgreSQL
+     sites 200 as PHP/8.6.0 on 9786, `php -m` as written. NOT seen: the chip and the New Site sentence. -->
+- [ ] The main body's "PHP 8.6" row on the 22.04 VM: 8.6 installs from `php-8x-linux-4`, its chip and
+  the New Site sentence name swoole, apcu and redis, a WordPress site serves `PHP/8.6.0` through
+  php-fpm on 9786, and `php -m` lists `imagick` and `pdo_pgsql` and none of the three. Xdebug is
+  refused on Linux for every minor anyway (a static ELF exports no Zend symbols).
+
 ### PHP 7.4 on Linux (L8, `php-7.4.33-7`)
 - [x] ✓ 25 Sep 2026 (VM, the rebuilt deb): `rex php install 7.4` → "✓ PHP 7.4 installed", `rex php
       list` shows 7.4 installed with no refusal note, `rex site create php74.rex --type php --php 7.4`
@@ -4750,3 +5216,19 @@ Result: 5 / 5 pass (28 Oct 2026, arm64; x86_64 not run).  Issues found: none in 
   the binary is the Linux build of the same recipe (glibc 2.35 floor). `openlitespeed_site_check`
   is the headless proof; the adoption-after-relaunch row matters most here, because ownership
   reads `/proc/<pid>/cmdline`, not `ps`.
+
+### Switch site with the keyboard — Ctrl+K (`docs/PLAN-sites-ux.md` T3, ledger #962)
+- [ ] The main body's "Switch site with the keyboard" with **Ctrl+K** for ⌘K throughout. The list's
+  last line reads `Ctrl+↵ in browser` and the site name's hover says `Ctrl+K` — **never ⌘**, a key
+  this keyboard does not have. In the **Terminal** tab Ctrl+K reaches the shell (bash: deletes to the end of the line) and no switcher opens. **Tell:**
+  WebKitGTK or GNOME keeping Ctrl+K for itself and the page never seeing it.
+  ✓ **Linux** 14 Nov 2026 — the Ubuntu 22.04 arm64 UTM VM (GNOME, WebKitGTK), this tree's debug binary at 0fc5f663 (built in the `linux-check` image, `devUrl` dropped) run beside the installed 0.9.7 deb over its data — 11 sites, the stack RUNNING; the database backed up first and put back after: **Ctrl+K** on `wtl`'s Overview opened the switcher mid-window
+  (WebKitGTK and GNOME both let the key through), its last line `Ctrl+↵ in browser`, no ⌘ anywhere;
+  on `wtl`'s **Database** tab Ctrl+K → `lm.rex` → Enter landed on `lm`'s **Database** tab
+  (phpMyAdmin loaded there). In `lm`'s **Terminal** — a live bash, `echo hi-linux` answered — Ctrl+K
+  opened nothing.
+  ✓ Second run, same day: **Ctrl+K over the open New site dialog** opened nothing and the dialog
+  stayed; **Ctrl+↵** on `lv` in the switcher opened Firefox while the app stayed where it was.
+  ✓ **The web UI** (the `ssh -L` run above): BOTH **Ctrl+K** and **⌘K** opened the switcher, the
+  footer read `Ctrl/⌘ ↵ in browser` and the breadcrumb's title `Ctrl/⌘ K`; Ctrl+⌘+K opened nothing.
+

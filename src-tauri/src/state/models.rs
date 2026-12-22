@@ -151,6 +151,18 @@ impl WorktreeShape {
     }
 }
 
+/// What the PERSON has said about a site, kept off the site's own row (v46): a
+/// pin, and when its page was last opened. Only sites with something to say have
+/// one — see `state::db`'s v46 note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SitePref {
+    pub site_id: String,
+    pub pinned: bool,
+    /// `datetime('now')` text (UTC), or `None` when the page was never opened.
+    pub last_opened_at: Option<String>,
+}
+
 /// A site that is a git worktree of another site's checkout (v45).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -651,6 +663,15 @@ pub struct PhpVersionView {
     /// backend will reject: an option that produces an error message is worse
     /// than an option that is not there.
     pub postgres_supported: bool,
+    /// The extensions this minor's build lacks that the minor before it has, with the
+    /// sentence to show — or `None` when nothing is missing (`php::extension_gap_on`).
+    ///
+    /// PHP 8.6 shipped before swoole, apcu and redis had a release that compiles on it,
+    /// and the owner ruled (30 Nov 2026) to offer 8.6 anyway rather than hold it: a
+    /// WordPress site runs. That is only honest if the picker says what is absent BEFORE
+    /// a site is moved — the alternative is a fatal "Class Redis not found" on a site
+    /// that worked a minute earlier on 8.5.
+    pub extension_gap: Option<ExtensionGap>,
     /// What applying `updatable` would COST, as the sentence to show — or `None`
     /// when it costs nothing.
     ///
@@ -667,6 +688,16 @@ pub struct PhpVersionView {
     /// sentence anybody can weigh, and a cost discovered afterwards is not a
     /// choice they made.
     pub update_cost: Option<String>,
+}
+
+/// What a PHP minor's build is missing ([`PhpVersionView::extension_gap`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionGap {
+    /// The extension names, as `php -m` would list them.
+    pub names: Vec<String>,
+    /// The sentence to show, built in Rust beside the rule.
+    pub note: String,
 }
 
 /// A git-sourced wp-content dir's provenance (add-from-Git): which repo/ref a

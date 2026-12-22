@@ -2064,8 +2064,35 @@ where
             // green while a foreign 127.0.0.1:443 listener answers all sites.
             let caddy_running = services.iter().any(|s| s.name == "Caddy" && s.running);
             let edge = commands::services::edge_ports(&state);
-            let wire = crate::core::proxy::edge_wire(crate::core::adminer::ADMINER_HOST, edge.https).await;
+            let reading = crate::core::proxy::edge_wire_reading(crate::core::adminer::ADMINER_HOST, edge.https).await;
+            let wire = reading.wire();
             let wire_ours = wire == crate::core::proxy::EdgeWire::Ours;
+            // An edge of ours that is up — by its row, or by its admin socket: a BLOCKED edge's
+            // row says not running (`edge_blocked` folds into it), and "not running — Start all"
+            // beside a live edge was the wrong advice (#971).
+            let edge_is_up = caddy_running || crate::core::proxy::admin_alive(state.platform.as_ref());
+            // A program on the port's IPv4 side beside our live edge (#971): its own sentence,
+            // the one Start all and the watchdog use.
+            let edge_note = if edge_is_up
+                && crate::core::proxy::v4_taken_beside_our_edge(crate::core::adminer::ADMINER_HOST, edge.https, reading).await
+            {
+                let supervisor = state.platform.supervisor();
+                Some(crate::core::proxy::v4_holder_sentence(
+                    edge.https,
+                    supervisor.port_conflict_help(edge.https, false),
+                    supervisor.port_listeners_command(edge.https),
+                ))
+            } else if edge_is_up
+                && crate::core::proxy::v4_refused_beside_our_edge(crate::core::adminer::ADMINER_HOST, edge.https, reading).await
+            {
+                // Refused on IPv4 beside our marker on IPv6 (#975): the same sentence, third door.
+                Some(crate::core::proxy::v4_refused_sentence(edge.https))
+            } else if edge_is_up && reading == crate::core::proxy::WireReading::Unreadable {
+                // One probe that completed no exchange is not another proxy (#977).
+                Some(crate::core::proxy::unreadable_wire_note(edge.https))
+            } else {
+                None
+            };
             // NOTHING listening while our Caddy is running is not a conflict —
             // it is our edge failing to serve, which has a different fix. The
             // old code reported both as a conflict and named a holder from a
@@ -2078,12 +2105,19 @@ where
                     .platform
                     .supervisor()
                     .port_conflict_help(edge.https, false);
-                json!({ "holder": help.holder, "app": help.app, "fix": help.free_command })
+                // A command only for a NAMED holder: our own edge is one of the port's listeners,
+                // and the unnamed fallback is the blanket kill that takes it with the rest (#811 —
+                // doctor was the third door, found with #971).
+                let fix = help.free_command.filter(|_| help.holder.is_some());
+                json!({ "holder": help.holder, "app": help.app, "fix": fix })
             });
             // Foreign holders on rexenv's fixed ports. Ours-by-marker is fine
             // (running services); 80/443 are judged by the wire probe above
             // (the root edge's binary lives outside the user marker); the DNS
             // UDP port is judged by dns_status.
+            // …while an edge of ours is up. With none, a holder of 80/443 is what the next
+            // Start all will be refused over, and "no foreign holders" beside it was false
+            // (a root `python3` on :443, the 15.8 VM, 14 Nov 2026 — ledger #970).
             let marker = state
                 .platform
                 .paths()
@@ -2093,8 +2127,7 @@ where
             let mut port_conflicts = Vec::new();
             for req in crate::core::ports::ports_for(edge.http, edge.https) {
                 if matches!(req.proto, crate::core::ports::Proto::Udp)
-                    || req.port == edge.https
-                    || req.port == edge.http
+                    || (edge_is_up && (req.port == edge.https || req.port == edge.http))
                     || crate::core::ports::is_free(&*state.platform, req.port, req.proto)
                     || (!marker.is_empty()
                         && state.platform.supervisor().owned_master(req.port, &marker).is_some())
@@ -2208,8 +2241,10 @@ where
                 "dns": to_value(&dns)?,
                 "services": to_value(&services)?,
                 "edge": {
-                    "running": caddy_running,
+                    "running": caddy_running || edge_note.is_some(),
                     "wireOurs": wire_ours,
+                    // The whole finding, as a sentence (#971) — printed in place of `conflict`.
+                    "note": edge_note,
                     "conflict": edge_conflict,
                     // Distinct from `conflict`: our edge is up and answering
                     // nothing, so there is no third party to name.
@@ -2295,7 +2330,7 @@ pub fn hand_off_to_running_instance() -> bool {
     // stderr, not `log`: the logger belongs to the instance that owns the app
     // data, and this process is about to stop existing. A launch that vanishes
     // silently is indistinguishable from one that crashed.
-    eprintln!("{}", handoff_note(login, holder_is_headless(&buf[..n])));
+    eprintln!("{}", handoff_note(login, holder_headless(&buf[..n])));
     true
 }
 
@@ -2315,28 +2350,42 @@ fn handoff_is_login(args: &Value) -> bool {
     args.get("login").and_then(Value::as_bool) == Some(true)
 }
 
-/// What the exiting second copy prints (stderr) after a handoff.
-pub fn handoff_note(login: bool, headless: bool) -> &'static str {
-    if headless {
-        "rexenv is already running headless on this machine — it has no window to show.\n\
-         Drive it with `rex` (and `rex mcp`); this second copy has exited."
-    } else if login {
-        "rexenv is already running — handed this login launch to it (it runs Start all).\n\
-         This second copy has exited."
-    } else {
-        "rexenv is already running — brought its window to the front.\n\
-         (Its menu-bar icon is the one to use; this second copy has exited.)"
+/// What the exiting second copy prints (stderr) after a handoff. `headless` is the holder's ANSWER:
+/// `Some(true)` headless, `Some(false)` a desktop holder (it raised its window), `None` no readable
+/// answer — a busy holder past the read timeout. The `None` arm claims nothing: until the 7 Nov 2026
+/// review a timeout fell through to "brought its window to the front", resurfacing on a loaded
+/// headless PC the exact misreport `f431b87a` shipped to close.
+pub fn handoff_note(login: bool, headless: Option<bool>) -> &'static str {
+    match headless {
+        Some(true) => {
+            "rexenv is already running headless on this machine — it has no window to show.\n\
+             Drive it with `rex` (and `rex mcp`); this second copy has exited."
+        }
+        _ if login => {
+            "rexenv is already running — handed this login launch to it (it runs Start all).\n\
+             This second copy has exited."
+        }
+        Some(false) => {
+            "rexenv is already running — brought its window to the front.\n\
+             (Its menu-bar icon is the one to use; this second copy has exited.)"
+        }
+        None => {
+            "rexenv is already running, and this second copy has exited — but it did not answer in \
+             time to say more.\n\
+             If no window comes forward it may be running headless, or busy; `rex status` says."
+        }
     }
 }
 
-/// Whether the holder's answer to `app.open` says it runs headless — `false` for anything else,
-/// including an older holder's `{"ok":true,"data":null}` and an answer cut short.
-pub fn holder_is_headless(answer: &[u8]) -> bool {
-    std::str::from_utf8(answer)
+/// The holder's answer to `app.open`, read for the note: `Some(true)` when it says it runs headless,
+/// `Some(false)` for a parseable answer without that claim (an older holder's `{"ok":true,"data":null}`
+/// — those always raised their window), `None` for no answer at all (empty or cut short — a read
+/// timeout must never read as "it has a window").
+pub fn holder_headless(answer: &[u8]) -> Option<bool> {
+    let parsed = std::str::from_utf8(answer)
         .ok()
-        .and_then(|s| serde_json::from_str::<Value>(s.lines().next()?).ok())
-        .and_then(|v| v.get("data")?.get("headless")?.as_bool())
-        .unwrap_or(false)
+        .and_then(|s| serde_json::from_str::<Value>(s.lines().next()?).ok())?;
+    Some(parsed.get("data").and_then(|d| d.get("headless")).and_then(Value::as_bool).unwrap_or(false))
 }
 
 /// Spawn the listener at app startup, on the socket `claim_at_startup` already
@@ -2401,7 +2450,7 @@ pub fn claim_pipe_at_startup() -> PipeStartup {
             if let Some(answer) = crate::platform::hand_off_to_app_pipe(&dir, &handoff_request(login)) {
                 // The holder may be headless (`rexenv.exe --headless`, a boot task since 6 Nov 2026): read
                 // its answer, as the unix socket does, rather than assume a window to bring forward.
-                eprintln!("{}", handoff_note(login, holder_is_headless(&answer)));
+                eprintln!("{}", handoff_note(login, holder_headless(&answer)));
                 PipeStartup::AnotherInstanceRuns
             } else {
                 // Held a moment ago and gone now — this copy is the app.
@@ -2925,17 +2974,23 @@ mod tests {
     /// **A second launch says whether it was a login, and both transports say it the same way**
     /// (ledger #739). The unix socket and Windows' pipe send `handoff_request`'s bytes; the
     /// `app.open` arm reads them with `handoff_is_login`, so the round trip IS the contract.
-    /// A second launch reads the holder's answer: a headless holder is said to have no window, and
-    /// anything else — an older holder's `null`, a cut-short answer — keeps today's note.
+    /// A second launch reads the holder's answer: a headless holder is said to have no window, a
+    /// desktop holder (an older `null` answer included) keeps the window note — and NO answer (empty,
+    /// cut short, a 1.5 s pipe timeout on a busy holder) claims neither: the timeout used to fall
+    /// through to "brought its window to the front" on a PC with no desktop session (7 Nov 2026).
     #[test]
     fn a_launch_handed_to_a_headless_holder_says_so() {
-        assert!(holder_is_headless(b"{\"ok\":true,\"data\":{\"headless\":true}}\n"));
-        for other in [&b"{\"ok\":true,\"data\":{\"headless\":false}}\n"[..], b"{\"ok\":true,\"data\":null}\n", b"{\"ok\":true,\"da", b""] {
-            assert!(!holder_is_headless(other), "{:?}", String::from_utf8_lossy(other));
-        }
-        assert!(handoff_note(false, true).contains("headless") && !handoff_note(false, true).contains("window to the front"));
-        assert!(handoff_note(true, true).contains("headless"), "a headless holder wins over the login wording");
-        assert!(handoff_note(false, false).contains("window to the front"));
+        assert_eq!(holder_headless(b"{\"ok\":true,\"data\":{\"headless\":true}}\n"), Some(true));
+        assert_eq!(holder_headless(b"{\"ok\":true,\"data\":{\"headless\":false}}\n"), Some(false));
+        assert_eq!(holder_headless(b"{\"ok\":true,\"data\":null}\n"), Some(false), "an older desktop holder");
+        assert_eq!(holder_headless(b"{\"ok\":true,\"da"), None, "cut short says nothing");
+        assert_eq!(holder_headless(b""), None, "a timeout says nothing");
+        assert!(handoff_note(false, Some(true)).contains("headless") && !handoff_note(false, Some(true)).contains("window to the front"));
+        assert!(handoff_note(true, Some(true)).contains("headless"), "a headless holder wins over the login wording");
+        assert!(handoff_note(false, Some(false)).contains("window to the front"));
+        let unknown = handoff_note(false, None);
+        assert!(!unknown.contains("brought its window"), "no window claim without an answer: {unknown}");
+        assert!(unknown.contains("rex status"), "the unknown arm points somewhere: {unknown}");
         let src = crate::core::copy_scan::production_source(include_str!("cli_server.rs"));
         assert!(src.contains("Ok(json!({ \"headless\": crate::is_headless_launch() }))"), "the app.open arm says so");
     }
@@ -2958,8 +3013,8 @@ mod tests {
         assert!(src.contains("sock.write_all(handoff_request(login).as_bytes())"), "the unix handoff");
         assert!(src.contains("hand_off_to_app_pipe(&dir, &handoff_request(login))"), "the Windows handoff");
         // Both transports read the holder's answer for the note — Windows assumed a window until 7 Nov 2026.
-        assert_eq!(src.matches("handoff_note(login, holder_is_headless(").count(), 2, "the unix and the Windows note");
-        assert!(!src.contains("handoff_note(login, false)"), "a handoff that assumes the holder has a window");
+        assert_eq!(src.matches("handoff_note(login, holder_headless(").count(), 2, "the unix and the Windows note");
+        assert!(!src.contains("handoff_note(login, Some(false))"), "a handoff that assumes the holder has a window");
         let pipe = crate::core::copy_scan::production_source(include_str!("platform/windows/app_pipe.rs"));
         assert!(pipe.contains("pipe.write_all(request.as_bytes())"));
         assert!(!pipe.contains("app.open"), "the pipe builds its own request again");

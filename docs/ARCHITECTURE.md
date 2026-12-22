@@ -73,7 +73,7 @@ module also carries a `//!` doc header stating its job. Quick inventory:
   dbimport · dbmirror · dbrestore · dbsource · devtools · dist_archive · dns · dotenv ·
   downloads · firefox · frankenphp · laravel · logs · mail · mariadb · monitor · php ·
   php_upstream · phpconf · ports · postgres · proc · proxy · redis · repo · scratch ·
-  service_manager · services · setup · site_env · site_metrics · sites · ssl ·
+  service_manager · services · setup · site_env · site_metrics · site_shortlist · sites · ssl ·
   stack_guard · terminal · tld · tunnels · updates · valet · wordpress · wp_dns ·
   wp_login · wp_mailtag · wp_packages · wp_tunnel · wporg
 - `commands/`: blueprints · database · db_import · downloads · logs · mail · mcp · php ·
@@ -84,6 +84,26 @@ module also carries a `//!` doc header stating its job. Quick inventory:
 - `state/`: app (AppState) · db (migrations) · models · store (repo)
 - `src/routes/`: Sites · SiteDetail · Services · Databases · Mail · Tunnels ·
   Import · Settings · Onboarding (+ dev-only `/dev/git-panel`, `/dev/ui-review`)
+  — a site page's tab is `/sites/:id/:tab`, and WHICH tab renders is decided by
+  `resolveSiteTab` (`components/sites/SiteSwitcher.tsx`) from what that site offers,
+  never by the URL alone: the page's breadcrumb switches site and keeps the tab
+  (`docs/PLAN-sites-ux.md`, ledger #959). The site page's header is its action bar
+  (browser, editor, Magic Login, `⋯` = Stop/Start site · Duplicate · Delete); Rename,
+  Duplicate and Delete run through `components/sites/useSiteActions.tsx` on the Sites
+  list and the site page alike (#963). The Sites list's VIEW (status and type filter,
+  search, sort, scroll) lives in `lib/sitesListState.ts`, outside the route, so a visit
+  to a site does not reset it — in memory only: a new launch opens on All (#965).
+  **Pinned and recently opened sites** are recorded (`site_prefs`, v46) and ORDERED in
+  one place, `core::site_shortlist` — pinned by name, then the five most recently
+  opened that are not pinned — and the switcher, the Sites list's Pinned group, the
+  sidebar and the tray's Sites submenu all render that answer rather than sorting for
+  themselves (four surfaces, one of them Rust: the only way they agree). Opening a
+  site's page records the open, fire-and-forget. A scratch site is never pinned: the
+  reaper removes it when it expires whatever is said about it (#966, #968).
+  **With rexenv's services off**, a site's Open in browser and Magic Login become
+  "Start & …": `lib/useServeFirst.ts` runs `start_services`, polls `sites_serving`
+  until that site answers, and only then opens — one start at a time app-wide, a
+  failed start opens nothing, a site the user stopped is never started (#969)
 
 ## 2. Request & TLS topology
 
@@ -412,8 +432,8 @@ setup never finished, so one half-built site cannot fail the action for the rest
 It performs no scratch promotion, because a bulk action is not a decision about
 any one site.
 
-Reachable from the Sites row menu and the site page, the Sites page's "All sites"
-menu, `rex site start|stop <domain>` (`--all` for every site), and
+Reachable from the Sites row menu (also its right-click) and the site page's `⋯`, the
+Sites page's bulk `⋯` menu (it read "All sites ▾" until 14 Nov 2026), `rex site start|stop <domain>` (`--all` for every site), and
 `site_configure {action: "enabled"}` / `stack {action: "start_sites"|"stop_sites"}`
 (`manage`, not `system`: no service is touched and no password dialog comes) (existing `manage` scope —
 through the MECHANISM, never the Tauri command, which promotes a scratch site).
@@ -669,7 +689,11 @@ Live-proven end to end by `site_stop_start_check`.
   and Linux). `start_stack`'s first step, so the refusal names the runtime and Microsoft's link
   before any download or spawn, rather than MySQL's exit code half-way through. The same verdict
   is the Services screen's banner (re-asked every 30 s — the fix happens outside rexenv) and
-  `rex doctor`'s Runtime line. An OLDER runtime is a warning, never a block.
+  `rex doctor`'s Runtime line. An OLDER runtime is a warning, never a block — and the
+  warning names the oldest need it misses (`vc_runtime_rules::NEEDS`): below 14.30, PHP 8.4
+  and newer; from 14.30 up to 14.51, PHP 8.6 alone, which is linked with 14.51 and refuses
+  an older runtime by name. The link is Microsoft's `vs/18` since 8.6 — `vs/17`'s newest
+  runtime is 14.44.
 - **Stop all is refused while a site is being provisioned** (`stack_guard::stop_refusal`, ledger
   #795, 8 Oct 2026). Every Stop all — footer, tray, `rex stop`, `rex restart`, the MCP stack tool —
   goes through `stop_services`, which asks `ProvisionJobs::running_domains` first and stops nothing
@@ -952,6 +976,12 @@ Live-proven end to end by `site_stop_start_check`.
   it IS the pool binary); the update apply's manifest check asks it too. The plans named `php-fpm` on every
   OS, so a Windows first run asked for a build that does not exist ("no binary manifest for php-fpm
   8.3.32", the Dell, 15 Sep 2026) and no site could begin.
+  **The OFFER asks the same name** (ledger #983): a PHP row is `updatable` when the signed document carries
+  `php` AND the pool's `catalog_name()` for that patch (`VersionCatalog::php_newer_than`, called by
+  `php::list_versions` with the platform's pool). The offer kept the family-wide `php` + `php-fpm` rule after
+  #627 fixed the apply, so the Windows document — `php` rows only, php-cgi rides in the zip — matched no
+  patch and **no Windows install was ever offered a PHP patch** until 2 Dec 2026: 0.9.8 on the Dell listed
+  Adminer 6.3.1 and rexenv 0.9.9 from the same documents that gave the macOS VM its PHP 8.3.37 / 8.4.28 rows.
 - **The download bridge cannot be watched with a gap, and a gap is closed on the next
   mount** (`Snapshot::seq`, `useDownloads`, 18 Sep 2026). The hub pushes full snapshots as
   `download-progress` events; the UI seeds once from `downloads_state` and then only
@@ -1034,6 +1064,16 @@ Live-proven end to end by `site_stop_start_check`.
   "Only this site" toggle is a client-side filter by the site's ID (both line shapes),
   the chip shows `shown/total`, and its empty state says the other lines exist
   (`agentlog.js`).
+- **The supervised edge's log is a Logs-tab source of its own** (#976): "Caddy (edge)" is
+  `caddy-stdout.log`, which only a CHILD edge writes; a supervised edge (macOS's root daemon,
+  Linux's unit) writes where `EdgeSupervisor::start_log_path` says — on macOS
+  `/Library/Logs/rexenv/caddy-start.log`, outside `log_dir`; on Linux `log_dir`'s own
+  `caddy-start.log`. Root owns the file on both. Where a supervisor
+  is installed the tab adds "Caddy (edge service)" (`logs::with_supervised_edge`); its key is
+  the one key `logs::path_of` resolves outside `log_dir`, by exact match, after the same
+  `is_safe_key` gate. Clear on a file its supervisor owns is refused in words. Until 19 Nov
+  2026 the tab showed nothing of a daemon edge, and a message that said "check the edge log"
+  sent a Mac user to a file their edge had never written.
 - **rexenv's OWN log is `<log_dir>/rexenv.log`**, in every build, and it has its own
   Logs tab (`LogCategory::App`) — when a service did not start, the reason is there and
   not in that service's empty file. Its own tab because every other source reports what a
@@ -1090,7 +1130,12 @@ Live-proven end to end by `site_stop_start_check`.
   compile (ledger #708). The legacy sets are `..STANDARD_PINS` with the measured rows
   overridden (`docs/PORTS.md` §"Legacy tiers"); the manifest tables themselves are
   tier-blind — a legacy pin is its own row under its own version, so a standard host can
-  sweep, relink and run it (ledger #709). **A feature the tier cannot serve is refused with
+  sweep, relink and run it (ledger #709). **One arm is the exception: PostgreSQL on macOS**
+  (16 Nov 2026, ledger #972). A legacy tier runs rexenv's OWN build of the very versions the
+  standard tier takes from theseus-rs (whose builds need 14 or 15), so the version cannot
+  tell the two apart and the arm asks the tier; a check that wants the legacy bytes on a
+  standard host installs the tier first AND uses a private binary cache — the shared cache
+  keys a tree by name and version, and would hand back theseus's. **A feature the tier cannot serve is refused with
   the macOS it needs** — derived as the lowest tier that offers it, said in one Rust-built
   sentence (`PlatformWords::needs_newer_os`), and LISTED disabled with it on Settings, Databases
   and New Site rather than omitted; `rex` and the MCP server reach the same two core gates
@@ -1175,7 +1220,14 @@ Live-proven end to end by `site_stop_start_check`.
   failed until Start all), nginx restarted, an engine, Mailpit, each running override backend. **The
   edge is never restarted there** — it moves at the next Start all, and the log says so. Trees a
   re-fetch had to move aside while something still ran from them (Windows) are swept at the end
-  (`binaries::sweep_stale_trees`). A restart stops an ADOPTED master through the platform's stop,
+  (`binaries::sweep_stale_trees`). **What moves is asked of the RUNNING processes, not of the download**
+  (#984): `ServiceManager::running_off_pin` adds every plan item already cached at this build's version
+  while a survivor of that name still executes another version from rexenv's own cache
+  (`binaries::runs_off_pin`, path components compared with ASCII case ignored — Windows reports `DELL`
+  for `dell`). Before 2 Dec 2026 only what THIS launch fetched moved, so a pin already in the cache (a
+  launch that downloaded and quit before its restart, or any other fetch) left FrankenPHP sites on 1.13.3
+  under a build pinning 1.13.6 until someone restarted them. An unreadable executable is not evidence; the
+  edge and PHP are never named there. A restart stops an ADOPTED master through the platform's stop,
   never `Proc::kill` (a no-op on adopted), and a pool stop waits for its port (#899): on Windows
   nginx's master does not listen, so the old listener-only reap left two nginx trees serving.
 - MySQL is Oracle-signed (never re-sign) and needs a direct CDN URL + browser UA.
@@ -1186,10 +1238,26 @@ Live-proven end to end by `site_stop_start_check`.
   `db_version_<engine>` settings KV (validated in core; an orphaned selection falls
   back to the default pin). **Each version SERIES keeps its OWN datadir** — never an
   in-place upgrade/downgrade (PG major datadirs are mutually incompatible;
-  MySQL/MariaDB downgrades unsupported): the default pin's series keeps the legacy
+  MySQL/MariaDB downgrades unsupported): ONE series keeps the legacy
   `<engine>/data` path (existing data never moves), other series live under
-  `<engine>/<series>/data` (`DbEngine::series_of`/`data_dir`). One server per engine
+  `<engine>/<series>/data` (`DbEngine::series_of`/`data_dir`). **For PostgreSQL the series
+  that owns `postgres/data` is read from the cluster in it (`PG_VERSION`), and only an empty
+  path falls to the default pin's series; with no version chosen, the effective version is
+  the one that cluster was written by** (ledger #973, 16 Nov 2026). The default is a per-host
+  pin and it moves across a major under the same directory — 16 on macOS 14, 18 on 15 — which
+  handed a 16 cluster to an 18 server that refuses it. MySQL and MariaDB keep the default's
+  rule on purpose: their newer server opens the older series' files (#712). One server per engine
   at a time, always on the engine's fixed port — adoption/status stay version-agnostic.
+  **A cluster in `postgres/data` that no offered version opens is said on the PostgreSQL row**
+  (`DbEngine::unread_cluster` → `DbStatus.note`, ledger #979, 19 Nov 2026) — the Databases page
+  under the row, `rex db versions` under the line. Two hosts get there: one the old rule gave a
+  second cluster of the same major (it keeps the one it runs — the sentence names both
+  directories and the way back, renaming the one in use, which `data_dir` honours because a
+  series with no initialized directory of its own opens the unversioned one), and one whose
+  cluster is of a major no pin offers. #973 left both silent: "nothing was deleted" was true and
+  told nobody where the databases were. The note is derived from `data_dir` itself — unread
+  means no offered version resolves that path — so it cannot disagree with the rule that hides
+  the data. rexenv never moves or merges the directories itself.
 - **MariaDB has no `--initialize-insecure`** and its `mariadb-install-db` is a shell
   script full of baked brew paths — `core/mariadb.rs::initialize` drives
   `mariadbd --bootstrap` DIRECTLY, feeding the bundled SQL over stdin with
@@ -1506,7 +1574,7 @@ honest footer —
   sharing a data folder with a newer one — a hand-installed older dmg, or a dev build next
   to a release — would read and write tables whose shape it does not know. Builds up to
   0.7.1 predate the check and never refuse.
-- **SQLite for all app state** (`state/db.rs`), `user_version` migrations, currently 45:
+- **SQLite for all app state** (`state/db.rs`), `user_version` migrations, currently 46:
   v1 `sites` + `settings` · v2 `php_versions` registry · v3 `sites.multisite` ·
   v4 `blueprints` (JSON `spec`) · v5 `php_settings` · v6 `sites.db_name` (stored, never
   re-derived) · v7 `site_env` · v8/v9 `default_tld` seed + `.rex` flip ·
@@ -1564,7 +1632,11 @@ honest footer —
   `docs/archive/PLAN-git-worktrees.md` §2.3: `parent_id`, `shape` asset|site, the worktree path,
   `adopted`; the branch is NOT stored, git answers it live. `parent_id` has no
   `ON DELETE`, so with `foreign_keys=ON` the database itself refuses deleting a parent
-  that still has children, #815)
+  that still has children, #815) · v46 `site_prefs` (what the PERSON has said about a site —
+  `pinned`, `last_opened_at` — kept OFF the site's row: v45's reason, plus that no
+  site-edit writer can then carry an opinion about them; `site_id` cascades, so a
+  deleted site leaves no pin; each fact has its own one-column upsert, #967 —
+  `docs/PLAN-sites-ux.md` T5)
   Per-engine DB versions are settings-KV rows (`db_version_<engine>`), not a migration.
   *(This list read "currently 25" for eight migrations — restored 11 Aug 2026.
   A count is the one part of a list that goes wrong silently, so check it
@@ -2139,6 +2211,47 @@ honest footer —
   the way out that keeps Local running: Router Mode → localhost. Quitting Local also
   stops the per-site database a Local import reads. The MCP `site_status` edge-blocked
   verdict names the same holder instead of "can't identify" (#588).
+  **An installed edge daemon does not excuse the edge from the gate** (#970, 15 Nov 2026):
+  `prepare_edge` gates the HTTPS port whenever no edge of ours could be the holder — no live
+  admin socket AND no process under the OS supervisor. It used to skip the gate for any
+  installed daemon, so on macOS and Linux (where one is always installed after the first
+  start) a foreign `:443` holder cost a password prompt and then a toast about a busy
+  machine (macOS: the edge up on IPv6 alone) or an admin socket that never came up (Linux:
+  `bind: address already in use`); Windows, with no daemon, always named the port. A ROOT
+  holder is still not named there — unprivileged `lsof`/`ss` has no pid for it — but the
+  error carries the port and the sudo command that finds it. `rex doctor` lists a holder of
+  80/443 under Ports while no edge of ours is up (with one up, the wire probe judges them).
+  **A holder that got there BEFORE a live edge is named by the IPv6 wire** (#971, 15 Nov 2026).
+  #970's gate runs only while no edge of ours is up. On macOS a program that binds IPv4 `*:443`
+  before the edge daemon at boot leaves the edge alive on the IPv6 wildcard alone: the admin
+  socket answers, the reload succeeds, and the IPv4 probe is merely unreadable — which Start
+  all and the watchdog read as a busy machine, and `rex doctor` as a proxy to `sudo kill`
+  (the blanket command, which kills rexenv's own edge). `proxy::v4_taken_beside_our_edge`
+  asks `[::1]` for our marker and re-reads IPv4 after it; when that holds, all three doors say
+  one sentence (`v4_holder_sentence`): a named holder with its command, an unnamed (root) one
+  with the platform's LISTING command (`port_listeners_command`) — never a kill. Stopping the
+  holder is the whole fix: the edge's dual-stack socket takes IPv4 again with no Start all.
+  Linux cannot reach the state (the edge's bind fails, #970's case) and Windows' edge has no
+  IPv6 listener, so the branch is macOS's in practice and common in code.
+  **A REFUSED IPv4 loopback beside our marker on IPv6 is an edge that is up** (#975, 19 Nov
+  2026). A refused connect is the proof that nothing listens — except when the edge's one
+  dual-stack listener is answering `[::1]`: then something on the machine (a packet-filter rule,
+  a VPN, a network filter) turns IPv4 loopback away from it. `proxy::v4_refused_beside_our_edge`
+  reads IPv4 twice around the IPv6 answer; Start all, the watchdog and `rex doctor` then say
+  `v4_refused_sentence` — no holder, no command, and no "Start all again", which rebuilds
+  nothing here. Before it, that state read "rexenv's edge did not come up … ours to fix" (a
+  user's 0.9.8 Mac whose edge had logged `server running`; reproduced on the VM with a `pf`
+  `block return` rule). The edge answers by itself once the rule is gone. Where nothing of ours
+  answers `[::1]` (Windows, or an edge that really is down) a refusal names the file the running
+  edge writes, as a path (`ServiceManager::edge_log_path`, #974) — never a UI tab.
+  `rex doctor` reads the same fine `WireReading`: one probe that completed no exchange beside a
+  live edge is said as a slow probe (`unreadable_wire_note`, #977), not as "another proxy" — it
+  was the last door still folding the two.
+  **The gate that refuses also marks** (#978): for every refusal that is not a slow probe,
+  `verify_edge_wire` calls `ServiceManager::block_edge_now` — the edge's row reads not-running
+  and `health.log` has the `edge-blocked` line in the same second as the toast, instead of the
+  watchdog's two polls later (a card saying "All running" under an error saying no site loads).
+  The watchdog still owns the way back.
   **The gate reads the platform's socket tables before it trusts a trial bind** (#599,
   13 Sep 2026): `ports::is_free(platform, …)` refuses any port `port_holders` lists on ANY
   local address, then binds. On Windows a trial bind on `127.0.0.1` succeeds beside another
@@ -2196,7 +2309,7 @@ words (the browser shell's mock and two dev review pages excepted).
 
 - **The browser preference is applied in the BACKEND, inside `open_external`** —
   not by the UI. Links are opened from about a dozen call sites (site header,
-  quick tiles, Sites rows, Tunnels, Mail, Adminer, magic login, WordPress
+  Sites rows, Tunnels, Mail, Adminer, magic login, WordPress
   plugin/theme rows…); a UI-side rule would mean the next call site anyone adds
   silently opens in the system default. Non-`http(s)` targets (docroots, log
   files) keep going to the OS handler unchanged — on macOS. **On Windows the handler is narrower**
@@ -2692,8 +2805,8 @@ IPC surface — which is how a reader ends up designing against a system with on
   is an explicit SYMLINK — D14, the S1 question re-run for Composer and ruled the other way
   because the site is the user's and `run` was their answer; the name read from the source's
   manifest, the source behind the scratch clone's blast-radius rule, the write-back truth
-  said in the reply), `site_logs` (every source the site's Logs tab shows, by key
-  from the site's own closed list, under `read`) and `mail_inbox` (the user's whole
+  said in the reply), `site_logs` (every source the site's Logs tab shows except the
+  supervised edge's own log (#976), by key from the site's own closed list, under `read`) and `mail_inbox` (the user's whole
   Mailpit inbox: `read` on rexenv itself for list/get/raw — free at the dial's Read
   since D16, no switch in front — `manage`/`destroy` for mark-read/delete/clear; the
   one scrubber redacts login tokens, WordPress reset keys and cookie headers and the
@@ -2845,6 +2958,18 @@ IPC surface — which is how a reader ends up designing against a system with on
   decides nothing. For WordPress the note names WP's own outdated-PHP notice in
   advance, because the same sentence met first from us is information and met first
   from WordPress is a bug report. A new minor without a date fails the build.
+- **An offered PHP that lacks extensions the minor before it has says which, where it is
+  chosen.** PHP 8.6 was released before swoole, apcu and redis had a release that compiles
+  on it, and the owner ruled (30 Nov 2026) to offer 8.6 anyway — WordPress runs — rather
+  than hold the minor. `core::php::extension_gap` answers per platform from that platform's
+  own table (the php-fpm builds: `binaries::php_fpm_extension_gaps`, mirroring the list
+  rexenv/runtimes gates the build on; a php-cgi group: its `per_version` `DroppedFrom`
+  rows — on Windows that is imap alone) and builds the sentence, which names the minor to
+  stay on. It rides `PhpVersionView.extension_gap` into the same three places as the EOL
+  note, plus a tag in each PHP `<select>` option, so the loss is visible BEFORE a site is
+  moved: the alternative is a fatal `Class "Redis" not found` on a site that worked a
+  minute earlier. A row leaves the table in the change that pins a build with the
+  extension back.
 - Provision (`core/sites.rs`): docroot + cert + DB + config gen + WP core install via
   WP-CLI. WP-CLI always runs PHP with `-d memory_limit=512M` (core extraction OOMs at
   PHP's 128M; the pools run rexenv's own defaults — 1G / 5G uploads / 8G post / 5000
@@ -3322,6 +3447,13 @@ IPC surface — which is how a reader ends up designing against a system with on
     think to open once you already know which domain to suspect — which is the question.
     The start line goes AFTER the registry insert, so the log never claims an exposure a
     failed start never created.
+    A fifth way a share ends had no line until 10 Nov 2026: the app is killed (a crash, a
+    dev rebuild), and the tunnel guard — a separate process with no logger — stops
+    cloudflared, or cloudflared exits while nothing watches. The next launch's
+    `sweep_startup` finds the record with a dead pid and now writes the closing line
+    (`share_ended_unseen_line`); before, it cleared the row in silence, and `mstest.rex`
+    (1 Sep) and `bl.rex` (5 Sep) were left with start lines that read "still public".
+    The sweep is in `core/`, so the line is the same on all three OSes.
   - **Share health is its own tri-state** (Live / Unverified / Broken) probed via
     bounded HEADs of the public URL: any non-530 answer proves the path, 530×3 =
     Broken (sticky — only an HTTP answer clears it), transport errors are
@@ -3933,8 +4065,9 @@ typed into it: that shell may be mid-`composer install`, and the keystrokes woul
 gone to composer.
 
 The same folder can also be opened in the user's OWN terminal app
-(`terminal_open_external`), from three places: the site's quick tile, each
-plugin/theme row, and the Terminal tab's own toolbar — where it is a plain
+(`terminal_open_external`), from two places — each
+plugin/theme row, and the Terminal tab's own toolbar (a third, the site's Quick-links
+tile, went with that card on 14 Nov 2026) — where it is a plain
 "Open in terminal" list rather than a split button, because there is no
 OS-level default terminal for a plain click to stand behind (the way the
 `https` handler backs "Open in browser"). It resolves the directory through exactly the

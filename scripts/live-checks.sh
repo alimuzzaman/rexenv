@@ -177,6 +177,7 @@ nginx_php_serve                sandbox macos
 override_fallthrough_check     service all
 php_fetch                      network all
 php_fpm_serve                  sandbox macos
+php_offer_check                network all
 php_per_site_serve             service all
 php_pools_serve                service all
 php_switch_serve               service all
@@ -186,6 +187,7 @@ php_update_check               network macos
 port_check                     sandbox all
 postgres_site_db_check         network all
 postgres_site_lifecycle_check  network all
+postgres_tier_move_check       network macos
 postgres_admin_token_check     service all
 prefetch_responsiveness_check  network all
 priv_check                     system  macos
@@ -205,9 +207,10 @@ seed_and_list                  system  all
 server_switch_serve            service macos
 service_manager_demo           system  macos
 site_cert_gen                  system  all
-site_matrix_check              network macos
+site_matrix_check              network macos,linux
 site_provision_check           network all
 site_resources_check           stack   all
+site_restart_refusal_check     sandbox macos
 site_stop_start_check          sandbox all
 sites_folder_check             sandbox all
 starter_seed_check             sandbox all
@@ -406,7 +409,7 @@ esac
 stack_ports_up() {
   local up=""
   local p
-  for p in 18088 18025 13306 13307 9774 9780 9781 9782 9783 9784 9785; do
+  for p in 18088 18025 13306 13307 9774 9780 9781 9782 9783 9784 9785 9786; do
     if nc -z 127.0.0.1 "$p" >/dev/null 2>&1; then up="$up $p"; fi
   done
   echo "$up"

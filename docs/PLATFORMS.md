@@ -77,6 +77,7 @@ detail and the reasoning live in the linked plan and the OS's code; this is the 
 |---|---|---|---|
 | Supported floor | 13+ (13/14 = legacy pin tiers, `PLAN-macos-13-floor`) | 10 22H2 + 11, x64 (D6, amended 18 Oct 2026) | 22.04+ x86_64 / aarch64 (glibc ≤ 2.34 asserted) |
 | Webview (what the UI really runs in) | WKWebView | WebView2 | webkitgtk |
+| App shortcut modifier (the site switcher, Mod+K — `PlatformWords.mod_key` / `mod_key_is_command`, #962) | ⌘ — Command only; Ctrl+K stays the text field's delete-to-end-of-line | Ctrl | Ctrl |
 | `*.rex` routed to the resolver | `/etc/resolver/<tld>` (root) | NRPT rule `.rex → 127.0.0.1` (UAC) | dummy link `rexenv0` carrying `192.0.2.53/32` + `resolvectl` link-scoped domains; markers `/etc/rexenv/dns.d/<tld>`; `rexenv-dns-route.service` (#717, #734) |
 | Resolver port (`platform::RESOLVER_PORT`) | UDP 15353 | UDP **53** (NRPT has no port field — D2) | UDP 15353 |
 | DNS agent that outlives the app | per-user LaunchAgent (`--dns-agent`) | scheduled task `\rexenv\dns-agent` at logon | systemd **user** unit |
@@ -155,7 +156,30 @@ Walk it while DESIGNING, not after. Say the answers out loud in the plan or the 
 
 ---
 
+## 5a. A test build run beside the installed app takes over the DNS agent — on every OS
+
+Seen three times in one day (14 Nov 2026, `docs/PLAN-sites-ux.md` T6): a dev build launched from
+its own folder (`~/t6/rexenv`, `C:\Users\dell\t6\rexenv.exe`) re-registered the per-user DNS
+agent to ITS path — the systemd user unit on Linux, the `\rexenv\dns-agent` logon task on
+Windows — and started the agent from there. That is the app doing its job (the agent is "this
+binary"), and the installed app points it back at its next launch. But a test folder deleted
+BEFORE that leaves the agent's task naming a file that no longer exists. So a run beside the
+installed app ends in this order: stop the test build and its agent, put the database back,
+**launch the installed app once**, read the unit/task's path, and only then delete the folder.
+The same run migrates the database forward (v46 that day), which the installed app refuses —
+back it up first, with its `-wal` and `-shm`.
+
 ## 6. macOS — the traps
+
+- **WKWebView does things to a page that Playwright's WebKit does not** — two met on the 15.8 VM
+  on 14 Nov 2026, in one run, after every WebKit check was green (`docs/PLAN-sites-ux.md` T6):
+  (1) a **right-click selects the word under the pointer** before `contextmenu` fires, so a custom
+  context menu opens beside highlighted text — the Sites row is `select-none` for it; (2) a click
+  on the **title-bar strip** (a `drag-region`, whose mousedown starts a window drag) does not move
+  the focus, so a shortcut that depends on "focus left the terminal" is not released by clicking
+  the site header. Neither is a WebKit rendering difference a `wk-check` can see: the first is
+  AppKit's context-click behaviour, the second is the app shell's own drag handler. A UI change
+  that adds a right-click or a focus-dependent shortcut gets a look in the built app.
 
 - **With nobody logged in, an AppKit app never finishes launching** (measured on the 15.8 VM,
   6 Nov 2026, `docs/PLAN-headless-web.md` §2b). A LaunchDaemon starting rexenv at the login window
@@ -281,7 +305,10 @@ Walk it while DESIGNING, not after. Say the answers out loud in the plan or the 
   proceed because VCRUNTIME140.dll was not found" and the child waits behind it, unstarted, while
   its parent waits on the child — a user's provisioning hung there (8 Oct 2026). php.net's PHP and
   Oracle's MySQL need the Visual C++ runtime, which a fresh Windows may lack; every test machine
-  already had it. `main.rs` sets `SEM_FAILCRITICALERRORS` before boot (inherited, so the child
+  already had it. **PHP 8.6 needs a NEWER one than everything before it** (14.51; `vs/17`'s
+  redistributable stops at 14.44 and PHP 8.6 exits 1 naming the two versions — the Dell,
+  30 Nov 2026), so the link everywhere is `aka.ms/vs/18` and an older registered runtime
+  is a warning that says which PHP it stops (`vc_runtime_rules::NEEDS`). `main.rs` sets `SEM_FAILCRITICALERRORS` before boot (inherited, so the child
   exits `0xC0000135` at once), and `core::proc::exit_text` turns the code into the fix
   (`PlatformWords::loader_failures`). Over SSH no dialog can appear at all — prove a dialog claim
   in the desktop session (a `schtasks /IT` task). And it is asked BEFORE any start

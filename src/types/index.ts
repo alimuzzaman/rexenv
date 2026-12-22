@@ -687,6 +687,13 @@ export interface PhpUpdateOutcome {
  *  set and sent down — never re-decided here. The UI used to disable the Xdebug
  *  toggle on a literal `minor === "8.0"`, i.e. a second copy of
  *  `binaries::xdebug_supported` that could silently disagree with it. */
+/** What a PHP minor's build is missing — names as `php -m` lists them, and the
+ *  sentence core built for it. */
+export interface ExtensionGap {
+  names: string[];
+  note: string;
+}
+
 export interface PhpVersion {
   minor: string; // "8.3" — the key + what Site.phpVersion references
   /** Why this minor cannot be installed on THIS Mac, when the reason is its macOS — the
@@ -741,6 +748,10 @@ export interface PhpVersion {
    *  still supported. Computed in core against today, so it becomes true on the
    *  day it becomes true — never a stored flag someone has to remember to flip. */
   eolSince: string | null;
+  /** The extensions this minor's build lacks that the minor before it has, with
+   *  the sentence to show — or null. Core's answer per OS (`php::extension_gap_on`):
+   *  PHP 8.6 shipped before swoole, apcu and redis had a release for it. */
+  extensionGap: ExtensionGap | null;
   /** Can a site on this minor pick PostgreSQL? Derived in core
    *  (`php::pdo_pgsql_supported`) and carried for the same reason
    *  `xdebugSupported` is: a list of minors written here would be a second copy
@@ -963,6 +974,8 @@ export interface DbStatus {
   pid: number | null;
   cpuPercent: number;
   ramMb: number;
+  /** Core's sentence for data on disk that no offered version opens; null on every other host. */
+  note: string | null;
 }
 
 /** WordPress detection for a site's docroot (mirrors the Rust WpInfo DTO). */
@@ -1288,6 +1301,22 @@ export interface PlatformWords {
   openlitespeedUnavailable: string;
   /** Why Apache cannot be chosen here — shown only where it is not offered (Linux, for now). */
   apacheUnavailable: string;
+  /** The modifier of this OS's shortcuts, as a label a key is appended to — "⌘" / "Ctrl+". */
+  modKey: string;
+  /** Whether that modifier is Command (macOS) — which key a shortcut listener answers. */
+  modKeyIsCommand: boolean;
+}
+
+/** Which sites the person keeps at hand (mirrors Rust `core::site_shortlist::SiteShortlist`).
+ *  Ids, in the ONE order every surface shows — the switcher, the Sites list, the sidebar and
+ *  the tray all render core's answer rather than sorting for themselves. */
+export interface SiteShortlist {
+  /** Pinned sites, by name. */
+  pinned: string[];
+  /** Recently opened sites that are not pinned, newest first, capped by core. */
+  recent: string[];
+  /** site id → when its page was last opened (UTC `YYYY-MM-DD HH:MM:SS`). */
+  openedAt: Record<string, string>;
 }
 
 /** A detected code editor (mirrors the Rust EditorApp DTO). */
